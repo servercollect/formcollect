@@ -1,0 +1,1122 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#1f6f8b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<script src="config.js"></script>
+<title>Form Collect</title>
+<style>
+  :root { --pri:#1f6f8b; --pri2:#15536a; --fondo:#f3f5f7; --borde:#d5dbe1; --txt:#1d2733; --suave:#5d6b7a; --err:#c0392b; --ok:#2e7d32; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif; background:var(--fondo); color:var(--txt); font-size:16px; }
+  header { background:var(--pri); color:#fff; padding:10px 14px; position:sticky; top:0; z-index:5; }
+  header .t { font-weight:600; font-size:17px; }
+  header .s { font-size:13px; opacity:.85; margin-top:2px; display:flex; justify-content:space-between; gap:8px; }
+  .barra { height:4px; background:rgba(255,255,255,.25); margin-top:8px; border-radius:2px; overflow:hidden; }
+  .barra div { height:100%; background:#fff; width:0; transition:width .2s; }
+  main { max-width:720px; margin:0 auto; padding:14px 12px 110px; }
+  .card { background:#fff; border:1px solid var(--borde); border-radius:10px; padding:14px; margin-bottom:12px; }
+  .grupo-tit { font-size:18px; font-weight:600; color:var(--pri2); margin:2px 2px 10px; }
+  .grupo-tit.chico { font-size:14px; text-transform:none; color:var(--suave); }
+  .subgrupo { font-weight:600; color:var(--pri2); margin:14px 2px 8px; border-bottom:1px solid var(--borde); padding-bottom:4px; }
+  .lbl { font-weight:600; margin-bottom:4px; line-height:1.35; }
+  .lbl.mixto { font-weight:400; }
+  .lbl.mixto b { font-weight:700; }
+  .req { color:var(--err); }
+  .hint { color:var(--suave); font-size:14px; margin-bottom:8px; }
+  .nota { line-height:1.45; }
+  input[type=text], input[type=number], input[type=date], input[type=time], input[type=datetime-local], textarea, select, input[type=password] {
+    width:100%; padding:11px 12px; font-size:16px; border:1px solid var(--borde); border-radius:8px; background:#fff; color:var(--txt); }
+  textarea { min-height:90px; resize:vertical; }
+  input:focus, textarea:focus, select:focus { outline:2px solid var(--pri); border-color:var(--pri); }
+  .opc { display:flex; align-items:center; gap:10px; padding:10px 12px; border:1px solid var(--borde); border-radius:8px; margin-bottom:6px; cursor:pointer; user-select:none; }
+  .opc input { width:20px; height:20px; margin:0; accent-color:var(--pri); flex:none; }
+  .opc.sel { border-color:var(--pri); background:#e8f3f7; }
+  .err-msg { color:var(--err); font-size:14px; margin-top:6px; display:none; }
+  .q.con-error .err-msg { display:block; }
+  .q.con-error { border-color:var(--err); }
+  .btn { display:inline-block; border:0; border-radius:8px; padding:12px 18px; font-size:16px; font-weight:600; cursor:pointer; background:var(--pri); color:#fff; }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .btn.sec { background:#fff; color:var(--pri); border:1px solid var(--pri); }
+  .btn.peligro { background:#fff; color:var(--err); border:1px solid var(--err); }
+  .btn.ancho { width:100%; margin-bottom:10px; }
+  footer { position:fixed; bottom:0; left:0; right:0; background:#fff; border-top:1px solid var(--borde); padding:10px 12px; display:flex; gap:10px; justify-content:space-between; z-index:5; }
+  footer .btn { flex:1; max-width:340px; }
+  .oculto { display:none !important; }
+  .centro { text-align:center; }
+  .gps-estado { font-size:14px; color:var(--suave); margin-top:8px; }
+  .aviso { background:#fff7e0; border:1px solid #f0d58c; border-radius:8px; padding:10px 12px; font-size:14px; margin-bottom:12px; }
+  .error-box { background:#fdecea; border:1px solid #f5c2bd; border-radius:8px; padding:10px 12px; font-size:14px; margin-bottom:12px; }
+  .exito { color:var(--ok); font-size:20px; font-weight:600; }
+  .pill { display:inline-block; background:#e8f3f7; color:var(--pri2); padding:2px 10px; border-radius:20px; font-size:13px; }
+  .resumen td { padding:6px 4px; border-bottom:1px solid #eef1f4; vertical-align:top; font-size:14px; }
+  .resumen td:first-child { color:var(--suave); width:45%; }
+  #toast { position:fixed; left:50%; bottom:80px; transform:translateX(-50%); background:#263238; color:#fff; padding:10px 16px; border-radius:8px; font-size:14px; z-index:9; display:none; max-width:90%; }
+  .pie { color:var(--suave); font-size:12px; margin-top:18px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="t" id="hTitulo">Form Collect</div>
+  <div class="s"><span id="hUsuario"></span><span id="hEstado"></span></div>
+  <div class="barra" id="hBarra"><div></div></div>
+</header>
+
+<main id="main"><div class="card centro">Cargando formulario…</div></main>
+
+<footer id="nav" class="oculto">
+  <button class="btn sec" id="btnAnt">‹ Anterior</button>
+  <button class="btn" id="btnSig">Siguiente ›</button>
+</footer>
+<div id="toast"></div>
+
+<script>
+/* ===== Intérprete de expresiones XLSForm (subconjunto de XPath de ODK) ===== */
+var XP = (function () {
+  var cache = {};
+
+  function tokenizar(s) {
+    var t = [], i = 0, m;
+    while (i < s.length) {
+      var c = s[i], resto = s.slice(i);
+      if (/\s/.test(c)) { i++; continue; }
+      if (c === '$' && s[i + 1] === '{') {
+        var j = s.indexOf('}', i);
+        if (j < 0) throw new Error('Falta } en ${...}');
+        t.push({ k: 'var', v: s.slice(i + 2, j).trim() }); i = j + 1; continue;
+      }
+      if (c === "'" || c === '"') {
+        var k = s.indexOf(c, i + 1);
+        if (k < 0) throw new Error('Texto sin cerrar');
+        t.push({ k: 'str', v: s.slice(i + 1, k) }); i = k + 1; continue;
+      }
+      if ((m = resto.match(/^(\d+\.?\d*|\.\d+)/))) { t.push({ k: 'num', v: parseFloat(m[1]) }); i += m[1].length; continue; }
+      if (c === '.') { t.push({ k: 'dot' }); i++; continue; }
+      if ((m = resto.match(/^(!=|<=|>=|=|<|>|\+|-|\*|\(|\)|,)/))) { t.push({ k: 'op', v: m[1] }); i += m[1].length; continue; }
+      if ((m = resto.match(/^[A-Za-z_][A-Za-z0-9_:\-.]*/))) {
+        var w = m[0];
+        // Un identificador no termina en '-' ni '.'
+        while (/[-.]$/.test(w)) w = w.slice(0, -1);
+        if (w === 'and' || w === 'or' || w === 'div' || w === 'mod') t.push({ k: 'op', v: w });
+        else t.push({ k: 'id', v: w });
+        i += w.length; continue;
+      }
+      throw new Error('Carácter no válido: ' + c);
+    }
+    return t;
+  }
+
+  function parsear(s) {
+    var t = tokenizar(s), p = 0;
+    function ver(v) { return t[p] && t[p].k === 'op' && t[p].v === v; }
+    function esperar(v) { if (!ver(v)) throw new Error('Se esperaba "' + v + '"'); p++; }
+    function binario(sig, ops) {
+      return function () {
+        var izq = sig();
+        while (t[p] && t[p].k === 'op' && ops.indexOf(t[p].v) >= 0) {
+          var op = t[p++].v; izq = { k: 'bin', op: op, a: izq, b: sig() };
+        }
+        return izq;
+      };
+    }
+    function unario() {
+      if (ver('-')) { p++; return { k: 'neg', a: unario() }; }
+      return primario();
+    }
+    function primario() {
+      var tk = t[p++];
+      if (!tk) throw new Error('Expresión incompleta');
+      if (tk.k === 'num' || tk.k === 'str') return { k: 'lit', v: tk.v };
+      if (tk.k === 'var') return { k: 'var', v: tk.v };
+      if (tk.k === 'dot') return { k: 'dot' };
+      if (tk.k === 'op' && tk.v === '(') { var e = o(); esperar(')'); return e; }
+      if (tk.k === 'id') {
+        if (ver('(')) {
+          p++; var args = [];
+          if (!ver(')')) { args.push(o()); while (ver(',')) { p++; args.push(o()); } }
+          esperar(')');
+          var f = tk.v.replace(/^jr:/, '');
+          if (!(f in FN)) throw new Error('Función no soportada: ' + tk.v + '()');
+          return { k: 'fn', f: f, args: args };
+        }
+        return { k: 'col', v: tk.v };
+      }
+      throw new Error('Símbolo inesperado: ' + (tk.v || tk.k));
+    }
+    var mul = binario(unario, ['*', 'div', 'mod']);
+    var add = binario(mul, ['+', '-']);
+    var rel = binario(add, ['<', '<=', '>', '>=']);
+    var eq = binario(rel, ['=', '!=']);
+    var y = binario(eq, ['and']);
+    var o = binario(y, ['or']);
+    var ast = o();
+    if (p < t.length) throw new Error('Sobra texto en la expresión');
+    return ast;
+  }
+
+  function aNum(x) {
+    if (typeof x === 'number') return x;
+    if (typeof x === 'boolean') return x ? 1 : 0;
+    var s = String(x == null ? '' : x).trim();
+    return s === '' ? NaN : Number(s);
+  }
+  function aTxt(x) {
+    if (x == null) return '';
+    if (typeof x === 'boolean') return x ? 'true' : 'false';
+    if (typeof x === 'number') {
+      if (isNaN(x) || !isFinite(x)) return '';
+      return String(Math.round(x * 1e10) / 1e10);
+    }
+    return String(x);
+  }
+  function aBool(x) {
+    if (typeof x === 'boolean') return x;
+    if (typeof x === 'number') return x !== 0 && !isNaN(x);
+    return String(x == null ? '' : x).length > 0;
+  }
+  function comparar(op, a, b) {
+    if (typeof a === 'boolean' || typeof b === 'boolean') {
+      if (op === '=' || op === '!=') { var r = aBool(a) === aBool(b); return op === '=' ? r : !r; }
+      a = aNum(a); b = aNum(b);
+    } else if (typeof a === 'number' || typeof b === 'number') {
+      a = aNum(a); b = aNum(b);
+    } else if (op !== '=' && op !== '!=') {
+      var na = aNum(a), nb = aNum(b);
+      if (!isNaN(na) && !isNaN(nb)) { a = na; b = nb; } else { a = String(a); b = String(b); if (a === '' || b === '') return false; }
+    }
+    switch (op) {
+      case '=': return a === b;
+      case '!=': return a !== b;
+      case '<': return a < b;
+      case '<=': return a <= b;
+      case '>': return a > b;
+      case '>=': return a >= b;
+    }
+  }
+  function lista(x) { var s = aTxt(x).trim(); return s ? s.split(/\s+/) : []; }
+  function dos(n) { return (n < 10 ? '0' : '') + n; }
+  function hoy() { var d = new Date(); return d.getFullYear() + '-' + dos(d.getMonth() + 1) + '-' + dos(d.getDate()); }
+
+  var FN = {
+    'selected': function (a, b) { return lista(a).indexOf(aTxt(b)) >= 0; },
+    'count-selected': function (a) { return lista(a).length; },
+    'selected-at': function (a, i) { return lista(a)[aNum(i)] || ''; },
+    'string-length': function (a) { return aTxt(a).length; },
+    'concat': function () { return Array.prototype.map.call(arguments, aTxt).join(''); },
+    'if': null, // se evalúa de forma perezosa
+    'not': function (a) { return !aBool(a); },
+    'true': function () { return true; },
+    'false': function () { return false; },
+    'boolean': function (a) { return aBool(a); },
+    'today': hoy,
+    'now': function () { return new Date().toISOString(); },
+    'int': function (a) { var n = aNum(a); return isNaN(n) ? NaN : (n < 0 ? Math.ceil(n) : Math.floor(n)); },
+    'number': function (a) { return aNum(a); },
+    'string': function (a) { return aTxt(a); },
+    'round': function (a, d) { var f = Math.pow(10, d === undefined ? 0 : aNum(d)); return Math.round(aNum(a) * f) / f; },
+    'abs': function (a) { return Math.abs(aNum(a)); },
+    'pow': function (a, b) { return Math.pow(aNum(a), aNum(b)); },
+    'min': function () { return Math.min.apply(null, Array.prototype.map.call(arguments, aNum)); },
+    'max': function () { return Math.max.apply(null, Array.prototype.map.call(arguments, aNum)); },
+    'coalesce': function (a, b) { return aTxt(a) !== '' ? a : b; },
+    'regex': function (a, r) { try { return new RegExp(aTxt(r)).test(aTxt(a)); } catch (e) { return false; } },
+    'contains': function (a, b) { return aTxt(a).indexOf(aTxt(b)) >= 0; },
+    'starts-with': function (a, b) { return aTxt(a).indexOf(aTxt(b)) === 0; },
+    'ends-with': function (a, b) { var s = aTxt(a), t = aTxt(b); return s.slice(s.length - t.length) === t; },
+    'substr': function (a, i, j) { var s = aTxt(a); return j === undefined ? s.slice(aNum(i)) : s.slice(aNum(i), aNum(j)); },
+    'normalize-space': function (a) { return aTxt(a).trim().replace(/\s+/g, ' '); },
+    'uuid': function () { return 'uuid:' + ([1e7] + -1e3 + -4e3 + -8e3 + -1e11).replace(/[018]/g, function (c) { return (c ^ Math.random() * 16 >> c / 4).toString(16); }); }
+  };
+
+  function ev(n, ctx) {
+    switch (n.k) {
+      case 'lit': return n.v;
+      case 'var': return ctx.get(n.v);
+      case 'dot': return ctx.dot == null ? '' : ctx.dot;
+      case 'col': return ctx.fila ? (ctx.fila[n.v] == null ? '' : ctx.fila[n.v]) : '';
+      case 'neg': return -aNum(ev(n.a, ctx));
+      case 'fn':
+        if (n.f === 'if') return aBool(ev(n.args[0], ctx)) ? ev(n.args[1], ctx) : ev(n.args[2], ctx);
+        return FN[n.f].apply(null, n.args.map(function (a) { return ev(a, ctx); }));
+      case 'bin':
+        if (n.op === 'and') return aBool(ev(n.a, ctx)) && aBool(ev(n.b, ctx));
+        if (n.op === 'or') return aBool(ev(n.a, ctx)) || aBool(ev(n.b, ctx));
+        var a = ev(n.a, ctx), b = ev(n.b, ctx);
+        switch (n.op) {
+          case '+': return aNum(a) + aNum(b);
+          case '-': return aNum(a) - aNum(b);
+          case '*': return aNum(a) * aNum(b);
+          case 'div': return aNum(a) / aNum(b);
+          case 'mod': return aNum(a) % aNum(b);
+          default: return comparar(n.op, a, b);
+        }
+    }
+  }
+
+  function compilar(s) {
+    if (!(s in cache)) cache[s] = parsear(s);
+    return cache[s];
+  }
+
+  return {
+    compilar: compilar,
+    evaluar: function (s, ctx) { return ev(compilar(s), ctx); },
+    aBool: aBool, aTxt: aTxt, aNum: aNum, hoy: hoy
+  };
+})();
+
+</script>
+<script>
+/* ======================= Estado ======================= */
+var DEF = null, Q = [], PAGINAS = [], REQ_LOGIN = false, AVISOS = [], ERRORES = [];
+var porNombre = {};
+var S = null;            // encuesta en curso: {uuid, inicio, valores, pagina, meta}
+var REL = {};            // relevancia calculada por nombre
+var SESION = null;       // {usuario, nombre, token}
+var EXPR_ERR = {};       // errores de expresiones ya avisados
+var enviando = false;
+
+var META = ['start', 'end', 'today', 'deviceid', 'username', 'phonenumber', 'subscriberid', 'simserial', 'audit',
+  'background-audio'];
+var NO_VISIBLES = ['calculate', 'begin_group', 'end_group'].concat(META);
+var SOPORTADOS = ['text', 'integer', 'decimal', 'select_one', 'select_multiple', 'date', 'time', 'datetime',
+  'geopoint', 'note', 'calculate', 'acknowledge', 'range', 'begin_group', 'end_group'];
+
+/* ======================= Almacenamiento local ======================= */
+var LS = {
+  get: function (k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+  del: function (k) { try { localStorage.removeItem(k); } catch (e) {} }
+};
+function kPend() { return 'fc_pend_' + CODIGO; }
+function kBorr() { return 'fc_borr_' + CODIGO + '_' + (SESION ? SESION.usuario : ''); }
+function kSes() { return 'fc_ses_' + CODIGO; }
+function pendientes() { return LS.get(kPend(), []); }
+
+/* ======================= Utilidades ======================= */
+function $(id) { return document.getElementById(id); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function dos(n) { return (n < 10 ? '0' : '') + n; }
+function fechaHora(d) { return d.getFullYear() + '-' + dos(d.getMonth() + 1) + '-' + dos(d.getDate()) + ' ' + dos(d.getHours()) + ':' + dos(d.getMinutes()) + ':' + dos(d.getSeconds()); }
+function nuevoUuid() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });
+}
+function toast(m, ms) { var t = $('toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(function () { t.style.display = 'none'; }, ms || 2500); }
+/* Dos formas de hablar con el servidor:
+   - Dentro de Apps Script: google.script.run.
+   - Versión web (GitHub Pages): POST a la URL /exec de la app web de Apps Script. */
+var EN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
+var API = '', CODIGO = '';
+(function () {
+  function lsGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  if (EN_APPS_SCRIPT) {
+    CODIGO = '';      // viene limpio desde doGet (solo letras, números, _ y -)
+  } else {
+    var qs = new URLSearchParams(location.search);
+    // Servidor: config.js (FC_API) · ?api= para pruebas · o el último guardado en el teléfono
+    var dada = qs.get('api') || '';
+    if (dada) lsSet('fc_api', dada);
+    API = dada || window.FC_API || lsGet('fc_api');
+    // Encuesta: ?p=CODIGO, o la última abierta en este teléfono
+    CODIGO = qs.get('p') || lsGet('fc_ultimo');
+  }
+  CODIGO = String(CODIGO || '').trim().toUpperCase();
+  if (CODIGO) lsSet('fc_ultimo', CODIGO);
+})();
+function claveApi() { return CODIGO; }
+
+/** Encuestas abiertas alguna vez en este teléfono: {CODIGO: título}. */
+function encuestasConocidas() { return LS.get('fc_encuestas', {}); }
+
+function llamar(fn) {
+  var args = Array.prototype.slice.call(arguments, 1);
+  args.unshift(CODIGO);                      // todas las llamadas llevan el código de la encuesta
+  if (EN_APPS_SCRIPT) {
+    return new Promise(function (ok, mal) {
+      var r = google.script.run.withSuccessHandler(ok).withFailureHandler(mal);
+      r[fn].apply(r, args);
+    });
+  }
+  if (!API) return Promise.reject(new Error('Falta el enlace del servidor'));
+  return fetch(API, {
+    method: 'POST', redirect: 'follow',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },   // sin "preflight" CORS
+    body: JSON.stringify({ accion: fn, args: args })
+  }).then(function (r) {
+    if (!r.ok) throw new Error('Servidor respondió ' + r.status);
+    return r.json();
+  }).then(function (j) {
+    if (j.error) throw new Error(j.error);
+    return j.ok;
+  });
+}
+function esSi(s) { s = String(s || '').trim().toLowerCase(); return s === 'yes' || s === 'true' || s === 'true()' || s === 'si' || s === 'sí'; }
+
+/* ======================= Expresiones ======================= */
+function valor(n) { return REL[n] === false ? '' : (S && S.valores[n] != null ? S.valores[n] : ''); }
+function ctx(dot, fila) { return { get: valor, dot: dot, fila: fila }; }
+function evalSeguro(expr, c, porDefecto, donde) {
+  if (!expr) return porDefecto;
+  try { return XP.evaluar(expr, c); }
+  catch (e) {
+    var k = donde + '|' + expr;
+    if (!EXPR_ERR[k]) { EXPR_ERR[k] = 1; console.warn('Error en ' + donde + ': ' + expr + ' → ' + e.message); }
+    return porDefecto;
+  }
+}
+function evalBool(expr, c, porDefecto, donde) {
+  if (!expr) return porDefecto;
+  var s = String(expr).trim().toLowerCase();
+  if (s === 'yes' || s === 'true()' || s === 'true') return true;
+  if (s === 'no' || s === 'false()' || s === 'false') return false;
+  return XP.aBool(evalSeguro(expr, c, porDefecto, donde));
+}
+/** Recalcula relevancia y calculate en orden del cuestionario. */
+function recalcular() {
+  var pila = [true];
+  REL = {};
+  Q.forEach(function (q) {
+    var padre = pila[pila.length - 1];
+    if (q.type === 'end_group') { if (pila.length > 1) pila.pop(); return; }
+    var rel = padre && evalBool(q.relevant, ctx(), true, q.name + '.relevant');
+    REL[q.name] = rel;
+    if (q.type === 'begin_group') { pila.push(rel); return; }
+    if (q.type === 'calculate' && rel) {
+      var r = evalSeguro(q.calculation, ctx(), '', q.name + '.calculation');
+      S.valores[q.name] = XP.aTxt(r);
+    }
+  });
+}
+function interpolar(txt) {
+  return esc(txt).replace(/\$\{([^}]+)\}/g, function (m, n) {
+    n = n.trim(); var q = porNombre[n]; var v = valor(n);
+    if (q && q.type === 'select_one') v = etiquetaOpcion(q, v);
+    if (q && q.type === 'select_multiple') v = String(v).split(/\s+/).filter(Boolean).map(function (x) { return etiquetaOpcion(q, x); }).join(', ');
+    return '<b>' + esc(v) + '</b>';
+  }).replace(/\*\*([\s\S]+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
+}
+function etiquetaOpcion(q, nombre) {
+  var l = (DEF.listas[q.list] || []).filter(function (c) { return c.name === nombre; })[0];
+  return l ? l.label : nombre;
+}
+function opcionesDe(q) {
+  var todas = DEF.listas[q.list] || [];
+  if (!q.choice_filter) return todas;
+  return todas.filter(function (c) {
+    var fila = Object.assign({ name: c.name, label: c.label }, c.extra);
+    return evalBool(q.choice_filter, ctx('', fila), true, q.name + '.choice_filter');
+  });
+}
+
+/* ======================= Inicio ======================= */
+function arrancar() {
+  if (!EN_APPS_SCRIPT && !API) { pantallaServidor(); return; }
+  if (!CODIGO) { pantallaElegir(); return; }
+  $('main').innerHTML = '<div class="card centro">Cargando formulario…</div>';
+  llamar('obtenerFormulario').then(function (r) {
+    LS.set('fc_def_' + claveApi(), r);            // para abrir sin señal la próxima vez
+    var conocidas = encuestasConocidas(); conocidas[CODIGO] = r.def.settings.form_title; LS.set('fc_encuestas', conocidas);
+    iniciarCon(r);
+  }).catch(function (e) {
+    var guardado = LS.get('fc_def_' + claveApi(), null);
+    if (guardado) { iniciarCon(guardado); toast('Sin conexión: se usa el formulario guardado en este teléfono.', 4000); return; }
+    $('main').innerHTML = '<div class="error-box"><b>No se pudo cargar la encuesta ' + esc(CODIGO) + '.</b><br>' + esc(e.message || e) + '</div>' +
+      (EN_APPS_SCRIPT ? '' : '<button class="btn sec ancho" id="sOtra">Elegir otra encuesta</button>');
+    if ($('sOtra')) $('sOtra').onclick = pantallaElegir;
+  });
+}
+
+/** Elegir encuesta: las ya abiertas en este teléfono (funcionan sin señal) o escribir un código. */
+function pantallaElegir() {
+  $('nav').classList.add('oculto');
+  $('hTitulo').textContent = 'Form Collect';
+  var c = encuestasConocidas(), h = '<div class="card"><div class="grupo-tit">Elegir encuesta</div>';
+  var ks = Object.keys(c);
+  if (ks.length) h += ks.map(function (k) {
+    return '<button class="btn sec ancho" data-c="' + esc(k) + '">' + esc(k) + ' · ' + esc(c[k]) + '</button>';
+  }).join('');
+  else h += '<div class="hint">Abra el enlace de su encuesta (termina en <b>?p=CÓDIGO</b>) o escriba el código:</div>';
+  h += '<div class="lbl" style="margin-top:10px">Código de encuesta</div><input type="text" id="eCod" autocapitalize="characters">' +
+       '<br><br><button class="btn ancho" id="eOk">Abrir</button></div>';
+  $('main').innerHTML = h;
+  Array.prototype.forEach.call(document.querySelectorAll('[data-c]'), function (b) {
+    b.onclick = function () { cambiarEncuesta(b.getAttribute('data-c')); };
+  });
+  $('eOk').onclick = function () { var v = $('eCod').value.trim(); if (v) cambiarEncuesta(v); };
+}
+
+function cambiarEncuesta(cod) {
+  CODIGO = String(cod).trim().toUpperCase();
+  try { localStorage.setItem('fc_ultimo', CODIGO); } catch (e) {}
+  if (!EN_APPS_SCRIPT && history.replaceState) history.replaceState(null, '', location.pathname + '?p=' + encodeURIComponent(CODIGO));
+  DEF = null; S = null; SESION = null; porNombre = {};
+  arrancar();
+}
+
+/** Versión web: pide el enlace de la app web de Apps Script (termina en /exec). */
+function pantallaServidor() {
+  $('nav').classList.add('oculto');
+  $('main').innerHTML = '<div class="card"><div class="grupo-tit">Conectar con la encuesta</div>' +
+    '<div class="hint">Pegue el enlace de la aplicación web de Apps Script (termina en <b>/exec</b>). ' +
+    'Se pide una sola vez en este teléfono.</div>' +
+    '<input type="text" id="sUrl" placeholder="https://script.google.com/macros/s/…/exec" value="' + esc(API) + '"><br><br>' +
+    '<div class="err-msg" id="sErr" style="display:block"></div>' +
+    '<button class="btn ancho" id="sOk">Conectar</button></div>';
+  $('sOk').onclick = function () {
+    var u = $('sUrl').value.trim();
+    if (!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/(exec|dev)/.test(u)) {
+      $('sErr').textContent = 'El enlace debe ser del tipo https://script.google.com/macros/s/…/exec'; return;
+    }
+    API = u.replace(/[?#].*$/, '');
+    try { localStorage.setItem('fc_api', API); } catch (e) {}
+    arrancar();
+  };
+}
+
+function iniciarCon(r) {
+  DEF = r.def; REQ_LOGIN = r.requiereLogin; AVISOS = r.avisos || []; ERRORES = r.errores || [];
+  Q = DEF.preguntas;
+  Q.forEach(function (q) { if (q.name) porNombre[q.name] = q; });
+  $('hTitulo').textContent = DEF.settings.form_title;
+  document.title = DEF.settings.form_title;
+  // Revisar sintaxis de todas las expresiones
+  Q.forEach(function (q) {
+    ['relevant', 'constraint', 'calculation', 'choice_filter'].forEach(function (c) {
+      if (q[c]) { try { XP.compilar(q[c]); } catch (e) { ERRORES.push('Fila ' + q.fila + ' (' + q.name + ') ' + c + ': ' + e.message); } }
+    });
+    if (q.required && !/^(yes|no|true|false|true\(\)|false\(\)|si|sí)$/i.test(q.required.trim())) {
+      try { XP.compilar(q.required); } catch (e) { ERRORES.push('Fila ' + q.fila + ' (' + q.name + ') required: ' + e.message); }
+    }
+  });
+  armarPaginas();
+  SESION = REQ_LOGIN ? LS.get(kSes(), null) : { usuario: '', nombre: '', token: '' };
+  if (!SESION) pantallaLogin(); else pantallaInicio();
+  enviarPendientes(true);
+}
+arrancar();
+
+/** Páginas: un grupo de primer nivel con appearance "field-list" es una sola página;
+ *  el resto de preguntas va una por pantalla, con el título del grupo que la contiene. */
+function armarPaginas() {
+  PAGINAS = [];
+  var pila = [], lista = null;   // lista = página field-list abierta
+  Q.forEach(function (q, i) {
+    if (q.type === 'begin_group') {
+      if (lista) lista.items.push(i);
+      else if (/field-list/i.test(q.appearance || '')) { lista = { grupo: q, items: [], nivel: pila.length }; PAGINAS.push(lista); }
+      pila.push(q);
+      return;
+    }
+    if (q.type === 'end_group') {
+      pila.pop();
+      if (lista && pila.length === lista.nivel) lista = null;
+      return;
+    }
+    if (NO_VISIBLES.indexOf(q.type) >= 0 || SOPORTADOS.indexOf(q.type) < 0) return;
+    if (lista) lista.items.push(i);
+    else PAGINAS.push({ grupo: pila.length ? pila[pila.length - 1] : null, items: [i], suelta: true });
+  });
+}
+
+/* ======================= Pantallas ======================= */
+function cabecera(prog) {
+  $('hUsuario').textContent = SESION && SESION.nombre ? '👤 ' + SESION.nombre : '';
+  var n = DEF ? pendientes().length : 0;
+  var na = AUD_PEND ? ' · 🎧 ' + AUD_PEND + ' audio(s)' : '';
+  $('hEstado').textContent = (AUDIO.rec ? '🎙 ' : '') +
+    (n ? '⏳ ' + n + ' por enviar' + na : (na ? na.slice(3) + ' por subir' : (navigator.onLine === false ? 'Sin conexión' : '')));
+  $('hBarra').firstElementChild.style.width = (prog || 0) + '%';
+}
+
+function pantallaLogin() {
+  $('nav').classList.add('oculto');
+  cabecera(0);
+  $('main').innerHTML =
+    '<div class="card"><div class="grupo-tit">Iniciar sesión</div>' +
+    '<div class="lbl">Usuario</div><input type="text" id="lUsr" autocomplete="username" autocapitalize="none"><br><br>' +
+    '<div class="lbl">Clave</div><input type="password" id="lClave" autocomplete="current-password"><br><br>' +
+    '<div class="err-msg" id="lErr" style="display:block"></div>' +
+    '<button class="btn ancho" id="lBtn">Entrar</button></div>';
+  $('lBtn').onclick = function () {
+    var b = this; b.disabled = true; $('lErr').textContent = '';
+    llamar('iniciarSesion', $('lUsr').value, $('lClave').value).then(function (r) {
+      b.disabled = false;
+      if (!r.ok) { $('lErr').textContent = r.mensaje; return; }
+      SESION = { usuario: r.usuario, nombre: r.nombre, token: r.token };
+      LS.set(kSes(), SESION);
+      pantallaInicio();
+    }).catch(function (e) { b.disabled = false; $('lErr').textContent = 'Error de conexión: ' + (e.message || e); });
+  };
+  $('lClave').onkeydown = function (ev) { if (ev.key === 'Enter') $('lBtn').click(); };
+}
+
+function pantallaInicio() {
+  S = null;
+  $('nav').classList.add('oculto');
+  cabecera(0);
+  var borr = LS.get(kBorr(), null);
+  var n = pendientes().length;
+  var h = '';
+  if (ERRORES.length) h += '<div class="error-box"><b>El XLSForm tiene errores:</b><br>' + ERRORES.map(esc).join('<br>') + '</div>';
+  if (AVISOS.length) h += '<div class="aviso"><b>Avisos:</b><br>' + AVISOS.map(esc).join('<br>') + '</div>';
+  h += '<div class="card"><div class="grupo-tit">' + esc(DEF.settings.form_title) + '</div>' +
+    '<div class="hint">Encuesta ' + esc(CODIGO) + ' · versión ' + esc(DEF.settings.version || '-') + ' · ' + PAGINAS.length + ' pantallas</div>' +
+    '<button class="btn ancho" id="iNueva"' + (ERRORES.length ? ' disabled' : '') + '>Nueva encuesta</button>';
+  if (borr) h += '<button class="btn sec ancho" id="iCont">Continuar encuesta sin terminar</button>';
+  h += '<button class="btn sec ancho" id="iEnv"' + (n ? '' : ' disabled') + '>Enviar pendientes (' + n + ')</button>';
+  if (REQ_LOGIN) h += '<button class="btn peligro ancho" id="iSalir">Cerrar sesión</button>';
+  if (!EN_APPS_SCRIPT) {
+    h += '<button class="btn sec ancho" id="iServ">Actualizar formulario</button>';
+    h += '<button class="btn sec ancho" id="iOtra">Cambiar de encuesta</button>';
+  }
+  h += '</div><div class="pie centro">Form Collect · © Rafael Gutiérrez</div>';
+  $('main').innerHTML = h;
+  if ($('iNueva')) $('iNueva').onclick = function () {
+    if (borr && !confirm('Hay una encuesta sin terminar. Si inicia una nueva, se descartará. ¿Continuar?')) return;
+    nuevaEncuesta();
+  };
+  if ($('iCont')) $('iCont').onclick = function () {
+    S = borr;
+    if (modoAudio() === 'toda') iniciarAudio('');
+    recalcular(); mostrarPagina(S.pagina || 0, 1);
+  };
+  $('iEnv').onclick = function () { enviarPendientes(false); };
+  if ($('iServ')) $('iServ').onclick = function () { arrancar(); };
+  if ($('iOtra')) $('iOtra').onclick = function () {
+    if (S || LS.get(kBorr(), null)) { if (!confirm('La encuesta sin terminar queda guardada y podrá continuarla al volver. ¿Cambiar?')) return; }
+    pantallaElegir();
+  };
+  if ($('iSalir')) $('iSalir').onclick = function () {
+    if (pendientes().length && !confirm('Hay encuestas sin enviar en este equipo. Se conservarán, pero ¿desea cerrar sesión?')) return;
+    LS.del(kSes()); SESION = null; pantallaLogin();
+  };
+}
+
+function nuevaEncuesta() {
+  descartarAudio();                       // grabación de una encuesta abandonada
+  var viejo = LS.get(kBorr(), null);
+  if (viejo && viejo.uuid) IDB.borrarDe(viejo.uuid).catch(function () {});
+  S = { uuid: nuevoUuid(), inicio: fechaHora(new Date()), inicioMs: Date.now(), valores: {}, pagina: 0, meta: {} };
+  Q.forEach(function (q) {
+    if (!q.name || !q.default) return;
+    var d = q.default.trim();
+    if (d === 'today()') S.valores[q.name] = XP.hoy();
+    else if (d === 'now()') S.valores[q.name] = fechaHora(new Date()).replace(' ', 'T').slice(0, 16);
+    else S.valores[q.name] = d;
+  });
+  if (DEF.settings.gps_automatico) capturarGPS(function (p) { if (S) { S.meta = p; guardarBorrador(); } }, function () {});
+  if (modoAudio() === 'toda') iniciarAudio('');
+  recalcular();
+  guardarBorrador();
+  mostrarPagina(0, 1);
+}
+
+function guardarBorrador() { if (S) LS.set(kBorr(), S); }
+
+function paginaVisible(i) {
+  var p = PAGINAS[i];
+  if (p.grupo && !p.suelta && REL[p.grupo.name] === false) return false;
+  return p.items.some(function (j) { var q = Q[j]; return q.type !== 'begin_group' && REL[q.name] !== false; });
+}
+
+function mostrarPagina(i, dir) {
+  recalcular();
+  while (i >= 0 && i < PAGINAS.length && !paginaVisible(i)) i += dir;
+  if (i < 0) { i = 0; while (i < PAGINAS.length && !paginaVisible(i)) i++; }
+  if (i >= PAGINAS.length) { pantallaFinal(); return; }
+  S.pagina = i; guardarBorrador();
+  var p = PAGINAS[i];
+  var h = '';
+  if (p.grupo && (p.grupo.label || !p.suelta)) h += '<div class="grupo-tit' + (p.suelta ? ' chico' : '') + '">' + interpolar(p.grupo.label || p.grupo.name) + '</div>';
+  p.items.forEach(function (j) { h += htmlPregunta(Q[j]); });
+  $('main').innerHTML = h;
+  p.items.forEach(function (j) { conectarPregunta(Q[j]); });
+  refrescar();
+  audioSegunPagina(p);
+  $('nav').classList.remove('oculto');
+  var hayAnterior = false; for (var k = i - 1; k >= 0; k--) if (paginaVisible(k)) { hayAnterior = true; break; }
+  $('btnAnt').disabled = !hayAnterior;
+  $('btnAnt').textContent = '‹ Anterior';
+  $('btnSig').textContent = 'Siguiente ›';
+  $('btnAnt').onclick = function () { mostrarPagina(i - 1, -1); window.scrollTo(0, 0); };
+  $('btnSig').onclick = function () { if (validarPagina(i)) { mostrarPagina(i + 1, 1); window.scrollTo(0, 0); } };
+  cabecera(Math.round(100 * i / PAGINAS.length));
+}
+
+/* ======================= Preguntas ======================= */
+function idq(q) { return 'q_' + q.name.replace(/[^A-Za-z0-9_]/g, '_'); }
+
+function htmlPregunta(q) {
+  var id = idq(q);
+  if (q.type === 'begin_group') return '<div class="subgrupo" id="' + id + '" data-n="' + esc(q.name) + '">' + interpolar(q.label || q.name) + '</div>';
+  var req = q.type !== 'note' && q.required && !/^(no|false|false\(\))$/i.test(q.required.trim());
+  var h = '<div class="card q" id="' + id + '" data-n="' + esc(q.name) + '">';
+  if (q.type === 'note') return h + '<div class="nota">' + interpolar(q.label) + '</div>' + (q.hint ? '<div class="hint">' + interpolar(q.hint) + '</div>' : '') + '</div>';
+  h += '<div class="lbl' + (/\*\*/.test(q.label || '') ? ' mixto' : '') + '">' + interpolar(q.label || q.name) + (req ? ' <span class="req">*</span>' : '') + '</div>';
+  if (q.hint) h += '<div class="hint">' + interpolar(q.hint) + '</div>';
+  h += '<div class="ctl"></div><div class="err-msg"></div></div>';
+  return h;
+}
+
+/** Dibuja el control de la pregunta (se vuelve a llamar si cambian las opciones filtradas). */
+function dibujarControl(q) {
+  var cont = document.querySelector('#' + idq(q) + ' .ctl');
+  if (!cont) return;
+  var v = S.valores[q.name] == null ? '' : String(S.valores[q.name]);
+  var ro = esSi(q.read_only) ? ' disabled' : '';
+  var ap = String(q.appearance || '').toLowerCase();
+  var h = '';
+  switch (q.type) {
+    case 'text':
+      h = /multiline/.test(ap) ? '<textarea' + ro + '>' + esc(v) + '</textarea>' : '<input type="text"' + ro + ' value="' + esc(v) + '">';
+      break;
+    case 'integer':
+      h = '<input type="number" step="1" inputmode="numeric"' + ro + ' value="' + esc(v) + '">'; break;
+    case 'decimal': case 'range':
+      h = '<input type="number" step="any" inputmode="decimal"' + ro + ' value="' + esc(v) + '">'; break;
+    case 'date': h = '<input type="date"' + ro + ' value="' + esc(v) + '">'; break;
+    case 'time': h = '<input type="time"' + ro + ' value="' + esc(v) + '">'; break;
+    case 'datetime': h = '<input type="datetime-local"' + ro + ' value="' + esc(v) + '">'; break;
+    case 'acknowledge':
+      h = '<label class="opc' + (v ? ' sel' : '') + '"><input type="checkbox"' + ro + (v ? ' checked' : '') + '> Confirmar</label>'; break;
+    case 'select_one':
+    case 'select_multiple':
+      var ops = opcionesDe(q);
+      q._firma = ops.map(function (o) { return o.name; }).join('|');
+      if (q.type === 'select_one' && /minimal/.test(ap)) {
+        h = '<select' + ro + '><option value="">— Seleccione —</option>' + ops.map(function (o) {
+          return '<option value="' + esc(o.name) + '"' + (o.name === v ? ' selected' : '') + '>' + esc(o.label) + '</option>';
+        }).join('') + '</select>';
+      } else {
+        var sel = v.split(/\s+/);
+        var tipo = q.type === 'select_one' ? 'radio' : 'checkbox';
+        h = ops.map(function (o) {
+          var on = q.type === 'select_one' ? o.name === v : sel.indexOf(o.name) >= 0;
+          return '<label class="opc' + (on ? ' sel' : '') + '"><input type="' + tipo + '" name="' + idq(q) + '" value="' + esc(o.name) + '"' + (on ? ' checked' : '') + ro + '> ' + esc(o.label) + '</label>';
+        }).join('');
+        if (!ops.length) h = '<div class="hint">(No hay opciones disponibles)</div>';
+      }
+      break;
+    case 'geopoint':
+      h = '<button type="button" class="btn sec"' + ro + '>📍 Capturar ubicación</button>' +
+        (v ? ' <button type="button" class="btn peligro" data-borrar="1"' + ro + '>Borrar</button>' : '') +
+        '<div class="gps-estado">' + (v ? textoGPS(v) : 'Sin ubicación') + '</div>';
+      break;
+  }
+  cont.innerHTML = h;
+  conectarControl(q, cont);
+}
+
+function textoGPS(v) {
+  var g = String(v).split(/\s+/);
+  return '✔ ' + Number(g[0]).toFixed(6) + ', ' + Number(g[1]).toFixed(6) + (g[3] ? ' (±' + Math.round(Number(g[3])) + ' m)' : '');
+}
+
+function conectarPregunta(q) { if (q.type !== 'note' && q.type !== 'begin_group') dibujarControl(q); }
+
+function cambiar(q, v, redibujar) {
+  S.valores[q.name] = v;
+  var el = $(idq(q)); if (el) el.classList.remove('con-error');
+  guardarBorrador();
+  refrescar(redibujar ? q : null);
+}
+
+function conectarControl(q, cont) {
+  var t = q.type;
+  if (t === 'select_one' || t === 'select_multiple') {
+    var sel = cont.querySelector('select');
+    if (sel) { sel.onchange = function () { cambiar(q, sel.value); }; return; }
+    cont.querySelectorAll('input').forEach(function (inp) {
+      inp.onchange = function () {
+        var v;
+        if (t === 'select_one') v = inp.value;
+        else v = Array.prototype.filter.call(cont.querySelectorAll('input'), function (x) { return x.checked; }).map(function (x) { return x.value; }).join(' ');
+        cont.querySelectorAll('.opc').forEach(function (l) { l.classList.toggle('sel', l.querySelector('input').checked); });
+        cambiar(q, v);
+      };
+    });
+    return;
+  }
+  if (t === 'acknowledge') {
+    var cb = cont.querySelector('input');
+    cb.onchange = function () { cb.parentNode.classList.toggle('sel', cb.checked); cambiar(q, cb.checked ? 'OK' : ''); };
+    return;
+  }
+  if (t === 'geopoint') {
+    var bts = cont.querySelectorAll('button');
+    var est = cont.querySelector('.gps-estado');
+    bts[0].onclick = function () {
+      est.textContent = 'Buscando ubicación…'; bts[0].disabled = true;
+      capturarGPS(function (p) {
+        bts[0].disabled = false;
+        cambiar(q, [p.lat, p.lon, p.alt || 0, p.acc].join(' '));
+        dibujarControl(q);
+      }, function (msg) { bts[0].disabled = false; est.textContent = '⚠ ' + msg; });
+    };
+    if (bts[1]) bts[1].onclick = function () { cambiar(q, ''); dibujarControl(q); };
+    return;
+  }
+  var inp = cont.querySelector('input, textarea');
+  if (!inp) return;
+  inp.oninput = function () {
+    S.valores[q.name] = inp.value;
+    var el = $(idq(q)); if (el) el.classList.remove('con-error'); // quitar el error al escribir, no al salir del campo
+    guardarBorrador(); refrescarSuave();
+  };
+  inp.onchange = function () { cambiar(q, inp.value); };
+}
+
+var _tSuave = null;
+function refrescarSuave() { clearTimeout(_tSuave); _tSuave = setTimeout(function () { refrescar(); }, 250); }
+
+/** Actualiza relevancia, notas con ${}, y opciones filtradas de la página actual. */
+function refrescar() {
+  if (!S) return;
+  recalcular();
+  var p = PAGINAS[S.pagina]; if (!p) return;
+  p.items.forEach(function (j) {
+    var q = Q[j], el = $(idq(q)); if (!el) return;
+    el.classList.toggle('oculto', REL[q.name] === false);
+    if (q.type === 'note' && /\$\{/.test(q.label)) el.querySelector('.nota').innerHTML = interpolar(q.label);
+    if ((q.type === 'select_one' || q.type === 'select_multiple') && q.choice_filter && REL[q.name] !== false) {
+      var firma = opcionesDe(q).map(function (o) { return o.name; }).join('|');
+      if (firma !== q._firma) {
+        // Si la opción elegida ya no está disponible, se borra
+        var ok = firma.split('|');
+        var v = String(S.valores[q.name] || '');
+        var nv = v.split(/\s+/).filter(function (x) { return x && ok.indexOf(x) >= 0; }).join(' ');
+        if (nv !== v) { S.valores[q.name] = nv; guardarBorrador(); }
+        dibujarControl(q);
+      }
+    }
+  });
+}
+
+/* ======================= Validación ======================= */
+function errorDe(q) {
+  if (q.type === 'note' || q.type === 'begin_group' || REL[q.name] === false) return '';
+  var v = S.valores[q.name] == null ? '' : String(S.valores[q.name]).trim();
+  var req = q.required && evalBool(q.required, ctx(v), false, q.name + '.required');
+  if (v === '') return req ? (q.required_message || 'Esta pregunta es obligatoria') : '';
+  if (q.type === 'integer' && !/^-?\d+$/.test(v)) return 'Ingrese un número entero';
+  if ((q.type === 'decimal' || q.type === 'range') && isNaN(Number(v))) return 'Ingrese un número válido';
+  if (q.constraint && !evalBool(q.constraint, ctx(v), true, q.name + '.constraint')) return q.constraint_message || 'Respuesta no válida';
+  return '';
+}
+
+function validarPagina(i) {
+  recalcular();
+  var primero = null;
+  PAGINAS[i].items.forEach(function (j) {
+    var q = Q[j], el = $(idq(q)); if (!el || q.type === 'begin_group') return;
+    var m = errorDe(q);
+    el.classList.toggle('con-error', !!m);
+    var e = el.querySelector('.err-msg'); if (e) e.innerHTML = m ? interpolar(m) : '';
+    if (m && !primero) primero = el;
+  });
+  if (primero) { primero.scrollIntoView({ behavior: 'smooth', block: 'center' }); return false; }
+  return true;
+}
+
+/* ======================= Final y envío ======================= */
+function pantallaFinal() {
+  recalcular();
+  // Revalida todo el cuestionario por si se saltó algo al volver atrás
+  for (var i = 0; i < PAGINAS.length; i++) {
+    if (!paginaVisible(i)) continue;
+    var malo = PAGINAS[i].items.some(function (j) { return !!errorDe(Q[j]); });
+    if (malo) { mostrarPagina(i, 1); setTimeout(function () { validarPagina(S.pagina); }, 50); toast('Hay una respuesta pendiente o inválida'); return; }
+  }
+  S.pagina = PAGINAS.length; guardarBorrador();
+  audioSegunPagina(null);
+  cabecera(100);
+  var filas = '';
+  Q.forEach(function (q) {
+    if (!q.name || REL[q.name] === false || ['note', 'begin_group', 'end_group', 'calculate'].concat(META).indexOf(q.type) >= 0) return;
+    var v = valor(q.name);
+    if (q.type === 'select_one') v = etiquetaOpcion(q, v);
+    if (q.type === 'select_multiple') v = String(v).split(/\s+/).filter(Boolean).map(function (x) { return etiquetaOpcion(q, x); }).join(', ');
+    if (q.type === 'geopoint' && v) v = textoGPS(v);
+    filas += '<tr><td>' + esc(q.label || q.name) + '</td><td>' + esc(v) + '</td></tr>';
+  });
+  $('main').innerHTML = '<div class="card"><div class="grupo-tit">Revisar y guardar</div>' +
+    '<div class="hint">Revise las respuestas. Puede volver atrás para corregir.</div>' +
+    '<table class="resumen" style="width:100%;border-collapse:collapse">' + filas + '</table></div>';
+  $('nav').classList.remove('oculto');
+  $('btnAnt').disabled = false;
+  $('btnAnt').onclick = function () { mostrarPagina(PAGINAS.length - 1, -1); window.scrollTo(0, 0); };
+  $('btnSig').textContent = '✔ Guardar encuesta';
+  $('btnSig').onclick = finalizar;
+  window.scrollTo(0, 0);
+}
+
+function finalizar() {
+  $('btnSig').disabled = true;
+  AUDIO_PEDIDO = null;
+  detenerAudio().then(guardarAudioLocal).then(function () { $('btnSig').disabled = false; finalizar2(); });
+}
+
+function finalizar2() {
+  recalcular();
+  var valores = {};
+  Q.forEach(function (q) { if (q.name) valores[q.name] = valor(q.name); });
+  var fin = new Date();
+  var rec = {
+    uuid: S.uuid, inicio: S.inicio, fin: fechaHora(fin),
+    duracionMin: Math.round((fin.getTime() - S.inicioMs) / 600) / 100,
+    usuario: SESION ? SESION.usuario : '', token: SESION ? SESION.token : '',
+    version: DEF.settings.version, meta: S.meta || {}, valores: valores,
+    audioEstado: S.audioGrabo ? 'pendiente de subir' : (S.audioEstado || '')
+  };
+  var pend = pendientes(); pend.push(rec);
+  if (!LS.set(kPend(), pend)) { alert('No se pudo guardar en este equipo (almacenamiento lleno o bloqueado). Se intentará enviar directamente.'); }
+  LS.del(kBorr());
+  S = null;
+  $('nav').classList.add('oculto');
+  $('main').innerHTML = '<div class="card centro"><div class="exito">✔ Encuesta guardada</div>' +
+    '<p class="hint" id="fEstado">Enviando…</p>' +
+    '<button class="btn ancho" id="fNueva">Nueva encuesta</button>' +
+    '<button class="btn sec ancho" id="fInicio">Ir al inicio</button></div>';
+  $('fNueva').onclick = nuevaEncuesta;
+  $('fInicio').onclick = pantallaInicio;
+  cabecera(0);
+  if (!LS.get(kPend(), null)) { // almacenamiento no disponible: enviar directo
+    llamar('enviarRegistro', rec).then(function () { $('fEstado').textContent = 'Enviada ✔'; })
+      .catch(function (e) { $('fEstado').textContent = 'No se pudo enviar: ' + (e.message || e); });
+    return;
+  }
+  enviarPendientes(true).then(function (r) {
+    var e = $('fEstado'); if (!e) return;
+    var red = !r.error || /fetch|network|red|conexi|offline|Failed|NetworkError|Load failed/i.test(r.error);
+    e.textContent = !r.quedan ? 'Enviada al servidor ✔' :
+      (red ? 'Sin conexión: quedó guardada en este equipo (' + r.quedan + ' por enviar). Se enviará al recuperar la señal.'
+           : 'Quedó guardada en este equipo, pero el servidor la rechazó: ' + r.error + '. Avise a su supervisor.');
+  });
+}
+
+function enviarPendientes(silencioso) {
+  if (enviando || !DEF) return Promise.resolve({ enviados: 0, quedan: DEF ? pendientes().length : 0 });
+  enviando = true;
+  var enviados = 0, error = null;
+  function siguiente() {
+    var l = pendientes();
+    if (!l.length) return Promise.resolve();
+    var rec = l[0];
+    // Toma la sesión actual si el registro se guardó sin token válido
+    if (REQ_LOGIN && SESION && rec.usuario === SESION.usuario) rec.token = SESION.token;
+    return llamar('enviarRegistro', rec).then(function () {
+      var l2 = pendientes().filter(function (x) { return x.uuid !== rec.uuid; });
+      LS.set(kPend(), l2); enviados++;
+      return siguiente();
+    });
+  }
+  return siguiente().then(subirAudios).catch(function (e) { error = e; }).then(function () {
+    return contarAudios();
+  }).then(function () {
+    enviando = false;
+    var quedan = pendientes().length;
+    cabecera();
+    if (!silencioso && (enviados || error || quedan)) toast(error ? 'No se pudo enviar (' + (error.message || error) + '). Quedan ' + quedan + '.' : 'Enviadas: ' + enviados, 4000);
+    if (!S && $('iEnv')) pantallaInicio();
+    return { enviados: enviados, quedan: quedan, error: error ? String(error.message || error) : '' };
+  });
+}
+
+/* ======================= Audio =======================
+   Dos modos:
+   - 'preguntas': columna "grabar" = yes en survey → graba solo mientras se ve esa pregunta (un audio por pregunta).
+   - 'toda': fila background-audio → graba desde el inicio hasta guardar la encuesta. */
+var AUDIO = { rec: null };
+var AUDIO_PEDIDO = null;   // grabación que se está pidiendo (permiso de micrófono en curso)
+var AUD_PEND = 0;          // audios guardados en el teléfono sin subir
+var AUDIO_DIRECTO = [];    // audios que no se pudieron guardar en el teléfono
+
+function modoAudio() {
+  if (Q.some(function (q) { return esSi(q.grabar); })) return 'preguntas';
+  if (Q.some(function (q) { return q.type === 'background-audio'; })) return 'toda';
+  return '';
+}
+
+/** Modo por preguntas: graba si la página tiene preguntas marcadas; si cambia de página, guarda y sigue. */
+function audioSegunPagina(p) {
+  if (modoAudio() !== 'preguntas' || !S) return;
+  var clave = p ? p.items.map(function (j) { return Q[j]; })
+    .filter(function (q) { return esSi(q.grabar) && REL[q.name] !== false; })
+    .map(function (q) { return q.name; }).join('+') : '';
+  var actual = AUDIO.rec ? AUDIO.clave : (AUDIO_PEDIDO ? AUDIO_PEDIDO.clave : null);
+  if (actual === clave || (actual === null && !clave)) return;
+  AUDIO_PEDIDO = null;
+  detenerAudio().then(guardarAudioLocal);
+  if (clave) iniciarAudio(clave);
+}
+
+function iniciarAudio(clave) {
+  if (!S || !modoAudio()) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+    S.audioEstado = 'no disponible en este navegador'; guardarBorrador(); return;
+  }
+  S.audioPartes = S.audioPartes || {};
+  var k = clave || '_';
+  S.audioPartes[k] = (S.audioPartes[k] || 0) + 1;
+  var pedido = { clave: clave, uuid: S.uuid, parte: S.audioPartes[k] };
+  AUDIO_PEDIDO = pedido;
+  navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+    if (AUDIO_PEDIDO !== pedido || !S || S.uuid !== pedido.uuid) {   // ya se cambió de pregunta
+      stream.getTracks().forEach(function (t) { t.stop(); }); return;
+    }
+    AUDIO_PEDIDO = null;
+    var opts = { audioBitsPerSecond: 24000 };
+    ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].some(function (m) {
+      if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) { opts.mimeType = m; return true; }
+      return false;
+    });
+    var r;
+    try { r = new MediaRecorder(stream, opts); } catch (e) { r = new MediaRecorder(stream); }
+    var a = { rec: r, chunks: [], stream: stream, mime: r.mimeType || opts.mimeType || 'audio/webm',
+              uuid: pedido.uuid, parte: pedido.parte, clave: clave };
+    AUDIO = a;
+    r.ondataavailable = function (e) { if (e.data && e.data.size) a.chunks.push(e.data); };
+    r.start(5000);
+    S.audioGrabo = true; S.audioEstado = ''; guardarBorrador(); cabecera();
+  }).catch(function (e) {
+    if (AUDIO_PEDIDO === pedido) AUDIO_PEDIDO = null;
+    if (S && S.uuid === pedido.uuid && !S.audioGrabo) { S.audioEstado = 'sin micrófono (' + (e.name || e.message || e) + ')'; guardarBorrador(); }
+    toast('No se pudo activar el micrófono: la encuesta sigue sin audio.', 4000);
+  });
+}
+
+/** Detiene la grabación y devuelve {uuid, pregunta, parte, mime, blob} (o null si no había). */
+function detenerAudio() {
+  var a = AUDIO;
+  AUDIO = { rec: null };
+  cabecera();
+  if (!a.rec) return Promise.resolve(null);
+  return new Promise(function (ok) {
+    var listo = false;
+    function fin() {
+      if (listo) return; listo = true;
+      a.stream.getTracks().forEach(function (t) { t.stop(); });
+      var blob = new Blob(a.chunks, { type: a.mime });
+      ok(blob.size ? { uuid: a.uuid, pregunta: a.clave || '', parte: a.parte, mime: a.mime, blob: blob } : null);
+    }
+    a.rec.onstop = fin;
+    try { a.rec.stop(); } catch (e) { fin(); }
+    setTimeout(fin, 4000);
+  });
+}
+
+/** Descarta la grabación en curso sin guardarla (encuesta abandonada). */
+function descartarAudio() {
+  AUDIO_PEDIDO = null;
+  var a = AUDIO; AUDIO = { rec: null };
+  if (a.rec) { try { a.rec.stop(); } catch (e) {} a.stream.getTracks().forEach(function (t) { t.stop(); }); }
+}
+
+/** Guarda el audio en el teléfono (IndexedDB) hasta poder subirlo. */
+function guardarAudioLocal(a) {
+  if (!a) return Promise.resolve();
+  var fid = CODIGO;
+  return IDB.guardar({ clave: fid + '_' + a.uuid + '_' + a.pregunta + '_' + a.parte, form: fid, uuid: a.uuid,
+                       pregunta: a.pregunta, parte: a.parte, mime: a.mime, blob: a.blob })
+    .catch(function () { AUDIO_DIRECTO.push(a); })   // sin IndexedDB: se intentará subir directo
+    .then(contarAudios).then(function () { cabecera(); });
+}
+
+function blobB64(blob) {
+  return new Promise(function (ok, mal) {
+    var fr = new FileReader();
+    fr.onload = function () { ok(String(fr.result).split(',')[1] || ''); };
+    fr.onerror = function () { mal(fr.error); };
+    fr.readAsDataURL(blob);
+  });
+}
+
+/** Sube los audios cuya encuesta ya llegó al servidor. */
+function subirAudios() {
+  var enviadas = function (uuid) { return !pendientes().some(function (r) { return r.uuid === uuid; }); };
+  function subir(a) {
+    return blobB64(a.blob).then(function (b64) {
+      return llamar('subirAudio', { uuid: a.uuid, pregunta: a.pregunta || '', parte: a.parte, mime: a.mime, b64: b64,
+                                    usuario: SESION ? SESION.usuario : '', token: SESION ? SESION.token : '' });
+    });
+  }
+  var directos = AUDIO_DIRECTO.filter(function (a) { return enviadas(a.uuid); });
+  return directos.reduce(function (pr, a) {
+    return pr.then(function () { return subir(a); }).then(function () { AUDIO_DIRECTO.splice(AUDIO_DIRECTO.indexOf(a), 1); });
+  }, Promise.resolve()).then(function () {
+    return IDB.todos().catch(function () { return []; });
+  }).then(function (lista) {
+    lista = (lista || []).filter(function (a) { return a.form === CODIGO && enviadas(a.uuid); });
+    return lista.reduce(function (pr, a) {
+      return pr.then(function () { return subir(a); }).then(function () { return IDB.borrar(a.clave); });
+    }, Promise.resolve());
+  });
+}
+
+function contarAudios() {
+  return IDB.todos().then(function (l) {
+    AUD_PEND = (l || []).filter(function (a) { return a.form === CODIGO; }).length + AUDIO_DIRECTO.length;
+  }).catch(function () { AUD_PEND = AUDIO_DIRECTO.length; });
+}
+
+/** IndexedDB: guarda los audios en el teléfono hasta que se suban (localStorage no alcanza). */
+var IDB = {
+  db: null,
+  abrir: function () {
+    var self = this;
+    if (self.db) return Promise.resolve(self.db);
+    return new Promise(function (ok, mal) {
+      if (!window.indexedDB) { mal(new Error('sin IndexedDB')); return; }
+      var r = indexedDB.open('form_collect', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('audios', { keyPath: 'clave' }); };
+      r.onsuccess = function () { self.db = r.result; ok(self.db); };
+      r.onerror = function () { mal(r.error); };
+    });
+  },
+  op: function (modo, fn) {
+    return this.abrir().then(function (db) {
+      return new Promise(function (ok, mal) {
+        var tx = db.transaction('audios', modo), req = fn(tx.objectStore('audios'));
+        tx.oncomplete = function () { ok(req ? req.result : undefined); };
+        tx.onerror = function () { mal(tx.error); };
+      });
+    });
+  },
+  guardar: function (o) { return this.op('readwrite', function (st) { return st.put(o); }); },
+  todos: function () { return this.op('readonly', function (st) { return st.getAll(); }); },
+  borrar: function (k) { return this.op('readwrite', function (st) { return st.delete(k); }); },
+  borrarDe: function (uuid) {
+    var self = this;
+    return self.todos().then(function (l) {
+      return Promise.all((l || []).filter(function (a) { return a.uuid === uuid; }).map(function (a) { return self.borrar(a.clave); }));
+    });
+  }
+};
+
+window.addEventListener('online', function () { enviarPendientes(true); });
+setInterval(function () { if (navigator.onLine !== false) enviarPendientes(true); }, 120000);
+
+/* ======================= GPS ======================= */
+function capturarGPS(ok, mal) {
+  if (!navigator.geolocation) { mal('Este navegador no permite obtener la ubicación'); return; }
+  navigator.geolocation.getCurrentPosition(function (pos) {
+    var c = pos.coords;
+    ok({ lat: Math.round(c.latitude * 1e7) / 1e7, lon: Math.round(c.longitude * 1e7) / 1e7,
+         alt: c.altitude == null ? 0 : Math.round(c.altitude * 10) / 10, acc: Math.round(c.accuracy * 10) / 10 });
+  }, function (e) {
+    mal(e.code === 1 ? 'Permiso de ubicación denegado. Actívelo en el navegador.' : 'No se pudo obtener la ubicación (' + e.message + ')');
+  }, { enableHighAccuracy: true, timeout: 30000, maximumAge: 0 });
+}
+</script>
+<script>
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+</script>
+</body>
+</html>
