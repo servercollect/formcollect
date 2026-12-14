@@ -219,6 +219,19 @@ var XP = (function () {
   }
   function lista(x) { var s = aTxt(x).trim(); return s ? s.split(/\s+/) : []; }
   function dos(n) { return (n < 10 ? '0' : '') + n; }
+  /** Fecha y hora local del teléfono: 2026-12-13T14:05:09 */
+  function ahora() {
+    var d = new Date();
+    return hoy() + 'T' + dos(d.getHours()) + ':' + dos(d.getMinutes()) + ':' + dos(d.getSeconds());
+  }
+  /** format-date-time de ODK: %Y %m %d %H %M %S %y %e %n */
+  function formatoFecha(v, f) {
+    var m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+    if (!m) return '';
+    var p = { Y: m[1], y: m[1].slice(2), m: m[2], n: String(+m[2]), d: m[3], e: String(+m[3]),
+              H: m[4] || '00', M: m[5] || '00', S: m[6] || '00' };
+    return f.replace(/%([YymndeHMS])/g, function (x, k) { return p[k]; });
+  }
   function hoy() { var d = new Date(); return d.getFullYear() + '-' + dos(d.getMonth() + 1) + '-' + dos(d.getDate()); }
 
   var FN = {
@@ -233,7 +246,10 @@ var XP = (function () {
     'false': function () { return false; },
     'boolean': function (a) { return aBool(a); },
     'today': hoy,
-    'now': function () { return new Date().toISOString(); },
+    'now': function () { return ahora(); },
+    'format-date-time': function (v, f) { return formatoFecha(aTxt(v), aTxt(f)); },
+    'format-date': function (v, f) { return formatoFecha(aTxt(v), aTxt(f)); },
+    'once': null, // perezosa: conserva el primer valor calculado
     'int': function (a) { var n = aNum(a); return isNaN(n) ? NaN : (n < 0 ? Math.ceil(n) : Math.floor(n)); },
     'number': function (a) { return aNum(a); },
     'string': function (a) { return aTxt(a); },
@@ -261,6 +277,7 @@ var XP = (function () {
       case 'neg': return -aNum(ev(n.a, ctx));
       case 'fn':
         if (n.f === 'if') return aBool(ev(n.args[0], ctx)) ? ev(n.args[1], ctx) : ev(n.args[2], ctx);
+        if (n.f === 'once') return (ctx.dot != null && ctx.dot !== '') ? ctx.dot : ev(n.args[0], ctx);
         return FN[n.f].apply(null, n.args.map(function (a) { return ev(a, ctx); }));
       case 'bin':
         if (n.op === 'and') return aBool(ev(n.a, ctx)) && aBool(ev(n.b, ctx));
@@ -408,7 +425,7 @@ function recalcular() {
     REL[q.name] = rel;
     if (q.type === 'begin_group') { pila.push(rel); return; }
     if (q.type === 'calculate' && rel) {
-      var r = evalSeguro(q.calculation, ctx(), '', q.name + '.calculation');
+      var r = evalSeguro(q.calculation, ctx(S.valores[q.name]), '', q.name + '.calculation');   // "." = valor actual (para once())
       S.valores[q.name] = XP.aTxt(r);
     }
   });
@@ -525,6 +542,9 @@ arrancar();
 
 /** Páginas: un grupo de primer nivel con appearance "field-list" es una sola página;
  *  el resto de preguntas va una por pantalla, con el título del grupo que la contiene. */
+/** GPS oculto (appearance "oculta"): se captura solo al iniciar la entrevista y no se muestra. */
+function esOculta(q) { return q.type === 'geopoint' && /\boculta\b/i.test(q.appearance || ''); }
+
 function armarPaginas() {
   PAGINAS = [];
   var pila = [], lista = null;   // lista = página field-list abierta
@@ -540,7 +560,7 @@ function armarPaginas() {
       if (lista && pila.length === lista.nivel) lista = null;
       return;
     }
-    if (NO_VISIBLES.indexOf(q.type) >= 0 || SOPORTADOS.indexOf(q.type) < 0) return;
+    if (NO_VISIBLES.indexOf(q.type) >= 0 || SOPORTADOS.indexOf(q.type) < 0 || esOculta(q)) return;
     if (lista) lista.items.push(i);
     else PAGINAS.push({ grupo: pila.length ? pila[pila.length - 1] : null, items: [i], suelta: true });
   });
@@ -565,11 +585,13 @@ function pantallaLogin() {
   cabecera(0);
   $('main').innerHTML =
     '<div class="card"><div class="grupo-tit">Iniciar sesión</div>' +
+    '<div class="hint">Encuesta <b>' + esc(CODIGO) + '</b> · ' + esc(DEF ? DEF.settings.form_title : '') + '</div>' +
     '<div class="lbl">Usuario</div><input type="text" id="lUsr" autocomplete="username" autocapitalize="none"><br><br>' +
     '<div class="lbl">Clave</div><div class="clave"><input type="password" id="lClave" autocomplete="current-password">' +
     '<button type="button" id="lVer" class="ojo" aria-label="Mostrar clave" title="Mostrar clave">' + ICONO_OJO + '</button></div><br>' +
     '<div class="err-msg" id="lErr" style="display:block"></div>' +
-    '<button class="btn ancho" id="lBtn">Entrar</button></div>';
+    '<button class="btn ancho" id="lBtn">Entrar</button>' +
+    (EN_APPS_SCRIPT ? '' : '<button class="btn sec ancho" id="lOtra">Cambiar de encuesta</button>') + '</div>';
   $('lBtn').onclick = function () {
     var b = this; b.disabled = true; $('lErr').textContent = '';
     llamar('iniciarSesion', $('lUsr').value, $('lClave').value).then(function (r) {
@@ -581,6 +603,7 @@ function pantallaLogin() {
     }).catch(function (e) { b.disabled = false; $('lErr').textContent = 'Error de conexión: ' + (e.message || e); });
   };
   $('lClave').onkeydown = function (ev) { if (ev.key === 'Enter') $('lBtn').click(); };
+  if ($('lOtra')) $('lOtra').onclick = pantallaElegir;
   $('lVer').onclick = function () {
     var c = $('lClave'), ver = c.type === 'password';
     c.type = ver ? 'text' : 'password';
@@ -677,6 +700,12 @@ function nuevaEncuesta() {
     else S.valores[q.name] = d;
   });
   if (DEF.settings.gps_automatico) capturarGPS(function (p) { if (S) { S.meta = p; guardarBorrador(); } }, function () {});
+  var uuidGps = S.uuid;
+  Q.filter(esOculta).forEach(function (q) {
+    capturarGPS(function (p) {
+      if (S && S.uuid === uuidGps) { S.valores[q.name] = [p.lat, p.lon, p.alt || 0, p.acc].join(' '); guardarBorrador(); }
+    }, function () {});
+  });
   if (modoAudio() === 'toda') iniciarAudio('');
   recalcular();
   guardarBorrador();
@@ -922,7 +951,7 @@ function pantallaFinal() {
   cabecera(100);
   var filas = '';
   Q.forEach(function (q) {
-    if (!q.name || REL[q.name] === false || ['note', 'begin_group', 'end_group', 'calculate'].concat(META).indexOf(q.type) >= 0) return;
+    if (!q.name || REL[q.name] === false || esOculta(q) || ['note', 'begin_group', 'end_group', 'calculate'].concat(META).indexOf(q.type) >= 0) return;
     var v = valor(q.name);
     if (q.type === 'select_one') v = etiquetaOpcion(q, v);
     if (q.type === 'select_multiple') v = String(v).split(/\s+/).filter(Boolean).map(function (x) { return etiquetaOpcion(q, x); }).join(', ');
