@@ -57,6 +57,10 @@
   .resumen td { padding:6px 4px; border-bottom:1px solid #eef1f4; vertical-align:top; font-size:14px; }
   .resumen td:first-child { color:var(--suave); width:45%; }
   #toast { position:fixed; left:50%; bottom:80px; transform:translateX(-50%); background:#263238; color:#fff; padding:10px 16px; border-radius:8px; font-size:14px; z-index:9; display:none; max-width:90%; }
+  .clave { position:relative; }
+  .clave input { padding-right:48px; }
+  .ojo { position:absolute; right:4px; top:50%; transform:translateY(-50%); border:0; background:none; color:var(--suave); padding:6px 8px; cursor:pointer; display:flex; }
+  .ojo:hover, .ojo:focus { color:var(--pri); }
   .pie { color:var(--suave); font-size:12px; margin-top:18px; }
 </style>
 </head>
@@ -498,6 +502,7 @@ function iniciarCon(r) {
   armarPaginas();
   SESION = REQ_LOGIN ? LS.get(kSes(), null) : { usuario: '', nombre: '', token: '' };
   if (!SESION) pantallaLogin(); else pantallaInicio();
+  limpiarCopias();
   enviarPendientes(true);
 }
 arrancar();
@@ -535,13 +540,17 @@ function cabecera(prog) {
   $('hBarra').firstElementChild.style.width = (prog || 0) + '%';
 }
 
+var ICONO_OJO = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+var ICONO_OJO_TACHADO = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2.6 3.6M6.6 6.6C3.7 8.5 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><line x1="3" y1="3" x2="21" y2="21"/></svg>';
+
 function pantallaLogin() {
   $('nav').classList.add('oculto');
   cabecera(0);
   $('main').innerHTML =
     '<div class="card"><div class="grupo-tit">Iniciar sesión</div>' +
     '<div class="lbl">Usuario</div><input type="text" id="lUsr" autocomplete="username" autocapitalize="none"><br><br>' +
-    '<div class="lbl">Clave</div><input type="password" id="lClave" autocomplete="current-password"><br><br>' +
+    '<div class="lbl">Clave</div><div class="clave"><input type="password" id="lClave" autocomplete="current-password">' +
+    '<button type="button" id="lVer" class="ojo" aria-label="Mostrar clave" title="Mostrar clave">' + ICONO_OJO + '</button></div><br>' +
     '<div class="err-msg" id="lErr" style="display:block"></div>' +
     '<button class="btn ancho" id="lBtn">Entrar</button></div>';
   $('lBtn').onclick = function () {
@@ -555,6 +564,13 @@ function pantallaLogin() {
     }).catch(function (e) { b.disabled = false; $('lErr').textContent = 'Error de conexión: ' + (e.message || e); });
   };
   $('lClave').onkeydown = function (ev) { if (ev.key === 'Enter') $('lBtn').click(); };
+  $('lVer').onclick = function () {
+    var c = $('lClave'), ver = c.type === 'password';
+    c.type = ver ? 'text' : 'password';
+    this.innerHTML = ver ? ICONO_OJO_TACHADO : ICONO_OJO;
+    this.setAttribute('aria-label', ver ? 'Ocultar clave' : 'Mostrar clave');
+    c.focus();
+  };
 }
 
 function pantallaInicio() {
@@ -571,12 +587,16 @@ function pantallaInicio() {
     '<button class="btn ancho" id="iNueva"' + (ERRORES.length ? ' disabled' : '') + '>Nueva encuesta</button>';
   if (borr) h += '<button class="btn sec ancho" id="iCont">Continuar encuesta sin terminar</button>';
   h += '<button class="btn sec ancho" id="iEnv"' + (n ? '' : ' disabled') + '>Enviar pendientes (' + n + ')</button>';
-  if (REQ_LOGIN) h += '<button class="btn peligro ancho" id="iSalir">Cerrar sesión</button>';
   if (!EN_APPS_SCRIPT) {
     h += '<button class="btn sec ancho" id="iServ">Actualizar formulario</button>';
     h += '<button class="btn sec ancho" id="iOtra">Cambiar de encuesta</button>';
   }
-  h += '</div><div class="pie centro">Form Collect · © Rafael Gutiérrez</div>';
+  if (REQ_LOGIN) h += '<button class="btn peligro ancho" id="iSalir">Cerrar sesión</button>';
+  h += '</div><div class="card" id="iRespaldo"><div class="lbl">Copia en este teléfono</div>' +
+    '<div class="hint" id="iNCopias">…</div>' +
+    '<button class="btn sec ancho" id="iReenv">Reenviar encuestas ya enviadas</button>' +
+    '<button class="btn sec ancho" id="iDesc">Descargar respaldo (archivo)</button></div>';
+  h += '<div class="pie centro">Form Collect · © Rafael Gutiérrez</div>';
   $('main').innerHTML = h;
   if ($('iNueva')) $('iNueva').onclick = function () {
     if (borr && !confirm('Hay una encuesta sin terminar. Si inicia una nueva, se descartará. ¿Continuar?')) return;
@@ -588,6 +608,16 @@ function pantallaInicio() {
     recalcular(); mostrarPagina(S.pagina || 0, 1);
   };
   $('iEnv').onclick = function () { enviarPendientes(false); };
+  copiasEncuesta().then(function (l) {
+    if (!$('iNCopias')) return;
+    $('iNCopias').textContent = l.length ? l.length + ' encuesta(s) enviada(s) en los últimos ' + DIAS_ENCUESTAS +
+      ' días (audios: últimos ' + DIAS_AUDIOS + ' días). Reenviar no duplica nada en el servidor.' : 'Todavía no hay encuestas enviadas desde este teléfono.';
+    $('iReenv').disabled = !l.length;
+  });
+  $('iReenv').onclick = function () {
+    if (confirm('¿Volver a enviar al servidor las encuestas guardadas en este teléfono? Las que ya llegaron no se duplican.')) reenviarCopias();
+  };
+  $('iDesc').onclick = descargarRespaldo;
   if ($('iServ')) $('iServ').onclick = function () { arrancar(); };
   if ($('iOtra')) $('iOtra').onclick = function () {
     if (S || LS.get(kBorr(), null)) { if (!confirm('La encuesta sin terminar queda guardada y podrá continuarla al volver. ¿Cambiar?')) return; }
@@ -645,7 +675,7 @@ function mostrarPagina(i, dir) {
   $('btnAnt').disabled = !hayAnterior;
   $('btnAnt').textContent = '‹ Anterior';
   $('btnSig').textContent = 'Siguiente ›';
-  $('btnAnt').onclick = function () { mostrarPagina(i - 1, -1); window.scrollTo(0, 0); };
+  $('btnAnt').onclick = function () { clearTimeout(_tAvance); mostrarPagina(i - 1, -1); window.scrollTo(0, 0); };
   $('btnSig').onclick = function () { if (validarPagina(i)) { mostrarPagina(i + 1, 1); window.scrollTo(0, 0); } };
   cabecera(Math.round(100 * i / PAGINAS.length));
 }
@@ -740,6 +770,7 @@ function conectarControl(q, cont) {
         else v = Array.prototype.filter.call(cont.querySelectorAll('input'), function (x) { return x.checked; }).map(function (x) { return x.value; }).join(' ');
         cont.querySelectorAll('.opc').forEach(function (l) { l.classList.toggle('sel', l.querySelector('input').checked); });
         cambiar(q, v);
+        if (t === 'select_one') avanceAutomatico();
       };
     });
     return;
@@ -771,6 +802,23 @@ function conectarControl(q, cont) {
     guardarBorrador(); refrescarSuave();
   };
   inp.onchange = function () { cambiar(q, inp.value); };
+}
+
+/** Avance automático (settings: avance_automatico = yes): en una pantalla con una sola pregunta
+ *  de respuesta única, al elegir la opción pasa a la siguiente si la respuesta es válida. */
+var _tAvance = null;
+function avanceAutomatico() {
+  if (!DEF.settings.avance_automatico || !S) return;
+  var p = PAGINAS[S.pagina]; if (!p) return;
+  var visibles = p.items.map(function (j) { return Q[j]; }).filter(function (q) {
+    return q.type !== 'note' && q.type !== 'begin_group' && REL[q.name] !== false;
+  });
+  if (visibles.length !== 1 || visibles[0].type !== 'select_one' || /minimal/i.test(visibles[0].appearance || '')) return;
+  clearTimeout(_tAvance);
+  var pag = S.pagina;
+  _tAvance = setTimeout(function () {       // pausa corta: se ve la opción marcada y se puede corregir
+    if (S && S.pagina === pag && !errorDe(visibles[0])) $('btnSig').click();
+  }, 450);
 }
 
 var _tSuave = null;
@@ -912,6 +960,8 @@ function enviarPendientes(silencioso) {
     // Toma la sesión actual si el registro se guardó sin token válido
     if (REQ_LOGIN && SESION && rec.usuario === SESION.usuario) rec.token = SESION.token;
     return llamar('enviarRegistro', rec).then(function () {
+      return guardarCopiaEnviada(rec);
+    }).then(function () {
       var l2 = pendientes().filter(function (x) { return x.uuid !== rec.uuid; });
       LS.set(kPend(), l2); enviados++;
       return siguiente();
@@ -1055,7 +1105,8 @@ function subirAudios() {
   }).then(function (lista) {
     lista = (lista || []).filter(function (a) { return a.form === CODIGO && enviadas(a.uuid); });
     return lista.reduce(function (pr, a) {
-      return pr.then(function () { return subir(a); }).then(function () { return IDB.borrar(a.clave); });
+      return pr.then(function () { return subir(a); })
+        .then(function () { return guardarCopiaAudio(a); }).then(function () { return IDB.borrar(a.clave); });
     }, Promise.resolve());
   });
 }
@@ -1074,24 +1125,29 @@ var IDB = {
     if (self.db) return Promise.resolve(self.db);
     return new Promise(function (ok, mal) {
       if (!window.indexedDB) { mal(new Error('sin IndexedDB')); return; }
-      var r = indexedDB.open('form_collect', 1);
-      r.onupgradeneeded = function () { r.result.createObjectStore('audios', { keyPath: 'clave' }); };
+      var r = indexedDB.open('form_collect', 2);
+      r.onupgradeneeded = function () {
+        ['audios', 'enviadas', 'audios_env'].forEach(function (n) {
+          if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, { keyPath: 'clave' });
+        });
+      };
       r.onsuccess = function () { self.db = r.result; ok(self.db); };
       r.onerror = function () { mal(r.error); };
     });
   },
-  op: function (modo, fn) {
+  op: function (almacen, modo, fn) {
     return this.abrir().then(function (db) {
       return new Promise(function (ok, mal) {
-        var tx = db.transaction('audios', modo), req = fn(tx.objectStore('audios'));
+        var tx = db.transaction(almacen, modo), req = fn(tx.objectStore(almacen));
         tx.oncomplete = function () { ok(req ? req.result : undefined); };
         tx.onerror = function () { mal(tx.error); };
       });
     });
   },
-  guardar: function (o) { return this.op('readwrite', function (st) { return st.put(o); }); },
-  todos: function () { return this.op('readonly', function (st) { return st.getAll(); }); },
-  borrar: function (k) { return this.op('readwrite', function (st) { return st.delete(k); }); },
+  // audios por subir
+  guardar: function (o, al) { return this.op(al || 'audios', 'readwrite', function (st) { return st.put(o); }); },
+  todos: function (al) { return this.op(al || 'audios', 'readonly', function (st) { return st.getAll(); }); },
+  borrar: function (k, al) { return this.op(al || 'audios', 'readwrite', function (st) { return st.delete(k); }); },
   borrarDe: function (uuid) {
     var self = this;
     return self.todos().then(function (l) {
@@ -1099,6 +1155,82 @@ var IDB = {
     });
   }
 };
+
+/* ======================= Copia de lo enviado (respaldo en el teléfono) =======================
+   Las encuestas enviadas se guardan 30 días y sus audios 7 días, para poder reenviarlas o descargarlas.
+   El servidor no duplica: reenviar lo que ya llegó no crea filas ni archivos repetidos. */
+var DIAS_ENCUESTAS = 30, DIAS_AUDIOS = 7;
+
+function guardarCopiaEnviada(rec) {
+  return IDB.guardar({ clave: CODIGO + '_' + rec.uuid, codigo: CODIGO, uuid: rec.uuid, fecha: Date.now(), rec: rec }, 'enviadas')
+    .catch(function () {});
+}
+function guardarCopiaAudio(a) {
+  var c = Object.assign({}, a, { fecha: Date.now() });
+  return IDB.guardar(c, 'audios_env').catch(function () {});
+}
+function limpiarCopias() {
+  var ahora = Date.now();
+  return Promise.all([['enviadas', DIAS_ENCUESTAS], ['audios_env', DIAS_AUDIOS]].map(function (par) {
+    return IDB.todos(par[0]).then(function (l) {
+      return Promise.all((l || []).filter(function (x) { return ahora - (x.fecha || 0) > par[1] * 864e5; })
+        .map(function (x) { return IDB.borrar(x.clave, par[0]); }));
+    });
+  })).catch(function () {});
+}
+function copiasEncuesta() {
+  return IDB.todos('enviadas').then(function (l) {
+    return (l || []).filter(function (x) { return x.codigo === CODIGO; }).sort(function (a, b) { return a.fecha - b.fecha; });
+  }).catch(function () { return []; });
+}
+
+/** Vuelve a enviar las encuestas (y audios) guardadas en el teléfono. */
+function reenviarCopias() {
+  var n = 0, na = 0;
+  toast('Reenviando…', 2000);
+  return copiasEncuesta().then(function (l) {
+    return l.reduce(function (pr, x) {
+      return pr.then(function () {
+        var rec = x.rec;
+        if (REQ_LOGIN && SESION && rec.usuario === SESION.usuario) rec.token = SESION.token;
+        return llamar('enviarRegistro', rec).then(function () { n++; });
+      });
+    }, Promise.resolve());
+  }).then(function () {
+    return IDB.todos('audios_env').catch(function () { return []; });
+  }).then(function (l) {
+    l = (l || []).filter(function (a) { return a.form === CODIGO; });
+    return l.reduce(function (pr, a) {
+      return pr.then(function () {
+        return blobB64(a.blob).then(function (b64) {
+          return llamar('subirAudio', { uuid: a.uuid, pregunta: a.pregunta || '', parte: a.parte, mime: a.mime, b64: b64,
+                                        usuario: SESION ? SESION.usuario : '', token: SESION ? SESION.token : '' });
+        }).then(function () { na++; });
+      });
+    }, Promise.resolve());
+  }).then(function () {
+    toast('Reenvío terminado: ' + n + ' encuesta(s) y ' + na + ' audio(s). Las que ya estaban no se duplican.', 5000);
+  }).catch(function (e) {
+    toast('Reenvío interrumpido (' + (e.message || e) + '). Se reenviaron ' + n + '.', 5000);
+  });
+}
+
+/** Descarga un archivo con todas las encuestas guardadas (enviadas y pendientes). */
+function descargarRespaldo() {
+  copiasEncuesta().then(function (l) {
+    var datos = { app: 'Form Collect', encuesta: CODIGO, generado: fechaHora(new Date()),
+                  usuario: SESION ? SESION.usuario : '',
+                  enviadas: l.map(function (x) { var r = Object.assign({}, x.rec); delete r.token; return r; }),
+                  pendientes: pendientes().map(function (r) { r = Object.assign({}, r); delete r.token; return r; }) };
+    var blob = new Blob([JSON.stringify(datos, null, 1)], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'respaldo_' + CODIGO + '_' + (SESION && SESION.usuario ? SESION.usuario + '_' : '') +
+                 fechaHora(new Date()).replace(/[: ]/g, '-').slice(0, 16) + '.json';
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  });
+}
 
 window.addEventListener('online', function () { enviarPendientes(true); });
 setInterval(function () { if (navigator.onLine !== false) enviarPendientes(true); }, 120000);
