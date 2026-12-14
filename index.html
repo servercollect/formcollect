@@ -376,6 +376,7 @@ function pendientes() { return LS.get(kPend(), []); }
 function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function dos(n) { return (n < 10 ? '0' : '') + n; }
+function conZona(r) { r.tz = new Date().getTimezoneOffset(); return r; }
 function fechaHora(d) { return d.getFullYear() + '-' + dos(d.getMonth() + 1) + '-' + dos(d.getDate()) + ' ' + dos(d.getHours()) + ':' + dos(d.getMinutes()) + ':' + dos(d.getSeconds()); }
 function nuevoUuid() {
   if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
@@ -666,6 +667,7 @@ function pantallaLogin() {
 
 function pantallaInicio() {
   S = null;
+  reportarEstado();
   $('nav').classList.add('oculto'); $('hSalir').classList.add('oculto');
   cabecera(0);
   var pausas = enPausa();
@@ -709,7 +711,7 @@ function continuarEntrevista(uuid) {
   var b = enPausa()[uuid];
   if (!b) return;
   $('hMenu').classList.add('oculto'); cerrarMenu();
-  S = b;
+  S = b; S.tMarca = null; S.tOculto = null;
   if (modoAudio() === 'toda') iniciarAudio('');
   recalcular(); mostrarPagina(Math.min(S.pagina || 0, PAGINAS.length - 1), 1);
 }
@@ -729,7 +731,7 @@ function dialogoSalir() {
   $('menu').classList.remove('oculto'); $('menuFondo').classList.remove('oculto');
   $('sVolver').onclick = cerrarMenu;
   $('sPausa').onclick = function () {
-    S.nota = $('sNota').value.trim(); guardarBorrador();
+    marcarTiempo(null); S.nota = $('sNota').value.trim(); guardarBorrador();
     cerrarMenu(); AUDIO_PEDIDO = null;
     detenerAudio().then(guardarAudioLocal).then(function () { toast('Entrevista en pausa. Continúela desde el inicio.', 3500); pantallaInicio(); });
   };
@@ -751,34 +753,77 @@ $('hSalir').onclick = dialogoSalir;
 /* ======================= Mis entrevistas ======================= */
 function pantallaMisEntrevistas() {
   $('hMenu').classList.add('oculto'); $('nav').classList.add('oculto');
+  logCompleto().then(function (log) {
+    return contarAudios().then(function () { dibujarMisEntrevistas(log); reportarEstado(true); });
+  });
+}
+
+/** Registro del teléfono, completado con lo que existía antes del registro (copias enviadas y pendientes). */
+function logCompleto() {
   var usuario = SESION ? SESION.usuario : '';
   var log = LS.get(kLog(), {});
-  // Completar con lo que ya existía antes de este registro (copias enviadas y pendientes)
-  copiasEncuesta().then(function (copias) {
+  return copiasEncuesta().catch(function () { return []; }).then(function (copias) {
     copias.forEach(function (x) {
       var r = x.rec || {};
       if ((r.usuario || '') !== usuario) return;
-      if (!log[r.uuid] || !log[r.uuid].subida) log[r.uuid] = { dia: String(r.fin || '').slice(0, 10), estado: r.estado || 'completa', subida: true };
+      if (!log[r.uuid] || !log[r.uuid].subida) log[r.uuid] = Object.assign(log[r.uuid] || {}, { dia: String(r.fin || '').slice(0, 10), estado: r.estado || 'completa', subida: true });
     });
     pendientes().forEach(function (r) {
       if ((r.usuario || '') !== usuario || log[r.uuid]) return;
       log[r.uuid] = { dia: String(r.fin || '').slice(0, 10), estado: r.estado || 'completa', subida: false };
     });
     LS.set(kLog(), log);
-    return contarAudios();
-  }).then(function () { dibujarMisEntrevistas(log); });
+    return log;
+  });
 }
 
-function dibujarMisEntrevistas(log) {
-  var t = { comp: 0, inc: 0, desc: 0, pend: 0 }, dias = {};
+/** Cuenta por día (misma tabla de "Mis entrevistas"). Pausas por día de inicio; audios por día de su entrevista. */
+function contarPorDia(log, audios) {
+  var t = { comp: 0, inc: 0, desc: 0, pend: 0, pausa: 0, aud: 0 }, dias = {};
+  function dia(d) { return dias[d] = dias[d] || { comp: 0, inc: 0, desc: 0, pend: 0, pausa: 0, aud: 0 }; }
   Object.keys(log).forEach(function (u) {
-    var e = log[u], d = e.dia || '?';
-    var f = dias[d] = dias[d] || { comp: 0, inc: 0, desc: 0, pend: 0 };
+    var e = log[u], f = dia(e.dia || '?');
     if (e.estado === 'descartada') { f.desc++; t.desc++; }
     else if (!e.subida) { f.pend++; t.pend++; }
     else if (e.estado === 'incompleta') { f.inc++; t.inc++; }
     else { f.comp++; t.comp++; }
   });
+  var pausas = enPausa();
+  Object.keys(pausas).forEach(function (u) { dia(String(pausas[u].inicio || '').slice(0, 10) || '?').pausa++; t.pausa++; });
+  (audios || []).forEach(function (a) {
+    var d = log[a.uuid] && log[a.uuid].dia ? log[a.uuid].dia : XP.hoy();
+    dia(d).aud++; t.aud++;
+  });
+  return { t: t, dias: dias };
+}
+
+/** Manda al servidor el resumen de este teléfono (hoja "encuestadores", para el supervisor).
+    Se llama al volver al inicio y después de cada envío; si no hay señal, se intenta la próxima vez. */
+var REPORTE_T = null;
+function reportarEstado(ya) {
+  if (!DEF || !CODIGO || (REQ_LOGIN && !SESION)) return;
+  clearTimeout(REPORTE_T);
+  REPORTE_T = setTimeout(function () {
+    var usuario = SESION ? SESION.usuario : '';
+    logCompleto().then(function (log) {
+      return IDB.todos().catch(function () { return []; }).then(function (l) {
+        var aud = (l || []).filter(function (a) { return a.form === CODIGO; }).concat(AUDIO_DIRECTO);
+        var c = contarPorDia(log, aud);
+        var dias = Object.keys(c.dias).sort().map(function (d) { var f = c.dias[d]; return [d, f.comp, f.inc, f.desc, f.pend, f.pausa, f.aud]; });
+        var firma = JSON.stringify(dias), k = 'fc_rep_' + CODIGO + '_' + usuario, prev = LS.get(k, null);
+        // Si no cambió nada, se reporta como máximo cada 30 minutos (para que se vea "Último reporte")
+        if (prev && prev.firma === firma && Date.now() - prev.ms < 30 * 60000) return;
+        return llamar('reportarEncuestador', conZona({
+          usuario: usuario, token: SESION ? SESION.token : '', nombre: SESION ? SESION.nombre || '' : '',
+          dispositivo: codigoDispositivo(), dias: dias
+        })).then(function () { LS.set(k, { firma: firma, ms: Date.now() }); });
+      });
+    }).catch(function () { /* sin señal: se reintenta la próxima vez */ });
+  }, ya ? 0 : 1500);
+}
+
+function dibujarMisEntrevistas(log) {
+  var c = contarPorDia(log, []), t = c.t, dias = c.dias;
   var pausa = Object.keys(enPausa()).length;
   function tarjeta(txt, n, color) {
     return '<div class="mtile"><div class="hint" style="margin:0">' + txt + '</div><div class="mnum" style="color:' + color + '">' + n + '</div></div>';
@@ -787,7 +832,7 @@ function dibujarMisEntrevistas(log) {
   var filas = Object.keys(dias).sort().reverse().map(function (d) {
     var f = dias[d], etiqueta = d === hoy ? 'Hoy ' + d.slice(8, 10) + '/' + d.slice(5, 7) : d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(2, 4);
     return '<tr' + (d === hoy ? ' class="hoy"' : '') + '><td>' + etiqueta + '</td><td>' + f.comp + '</td><td>' + f.inc + '</td><td>' + f.desc +
-      '</td><td' + (f.pend ? ' class="pend"' : '') + '>' + f.pend + '</td></tr>';
+      '</td><td' + (f.pend ? ' class="pend"' : '') + '>' + f.pend + '</td><td>' + f.pausa + '</td></tr>';
   }).join('');
   var h = '<button class="btn sec" id="mVolver" style="margin-bottom:10px">‹ Volver</button>' +
     '<div class="card"><div class="grupo-tit" style="margin-bottom:4px">Mis entrevistas</div>' +
@@ -801,8 +846,8 @@ function dibujarMisEntrevistas(log) {
     '<div class="card"><div class="lbl">Recibidas en el servidor</div>' +
     '<div id="mSrv" class="hint">Consultando…</div></div>' +
     '<div class="card"><div class="lbl">Detalle por día</div>' +
-    (filas ? '<table class="tdias"><tr class="cab"><td>Día</td><td>Compl.</td><td>Incom.</td><td>Desc.</td><td>Pend.</td></tr>' + filas +
-      '<tr class="tot"><td>Total</td><td>' + t.comp + '</td><td>' + t.inc + '</td><td>' + t.desc + '</td><td>' + t.pend + '</td></tr></table>'
+    (filas ? '<table class="tdias"><tr class="cab"><td>Día</td><td>Compl.</td><td>Incom.</td><td>Desc.</td><td>Pend.</td><td>Pausa</td></tr>' + filas +
+      '<tr class="tot"><td>Total</td><td>' + t.comp + '</td><td>' + t.inc + '</td><td>' + t.desc + '</td><td>' + t.pend + '</td><td>' + t.pausa + '</td></tr></table>'
       : '<div class="hint">Todavía no hay entrevistas en este teléfono.</div>') +
     '</div><div class="pie centro">Cuenta las entrevistas hechas en este teléfono · ' + fechaHora(new Date()).slice(11, 16) + '</div>';
   $('main').innerHTML = h;
@@ -919,7 +964,7 @@ function mostrarPagina(i, dir) {
   while (i >= 0 && i < PAGINAS.length && !paginaVisible(i)) i += dir;
   if (i < 0) { i = 0; while (i < PAGINAS.length && !paginaVisible(i)) i++; }
   if (i >= PAGINAS.length) { pantallaFinal(); return; }
-  S.pagina = i; guardarBorrador();
+  S.pagina = i; marcarTiempo(i); guardarBorrador();
   var p = PAGINAS[i];
   var h = '';
   if (p.grupo && (p.grupo.label || !p.suelta)) h += '<div class="grupo-tit' + (p.suelta ? ' chico' : '') + '">' + interpolar(p.grupo.label || p.grupo.name) + '</div>';
@@ -937,6 +982,33 @@ function mostrarPagina(i, dir) {
   $('btnSig').onclick = function () { if (validarPagina(i)) { mostrarPagina(i + 1, 1); window.scrollTo(0, 0); } };
   cabecera(Math.round(100 * i / PAGINAS.length));
 }
+
+/* ======================= Tiempo por pantalla =======================
+   S.tiempos = {pregunta: segundos}. El tiempo de cada pantalla se suma a su primera pregunta
+   (si se vuelve a una pantalla, se acumula). No cuenta pausas ni el tiempo con la app en segundo plano. */
+function marcarTiempo(pag) {
+  if (!S) return;
+  S.tiempos = S.tiempos || {};
+  var m = S.tMarca, ahora = Date.now();
+  if (m && ahora > m.ms) {
+    var clave = null;
+    if (m.pag === 'rev') clave = '_revision';
+    else if (PAGINAS[m.pag]) {
+      PAGINAS[m.pag].items.some(function (j) {
+        var q = Q[j];
+        if (!q.name || q.type === 'begin_group' || q.type === 'calculate' || esOculta(q) || REL[q.name] === false) return false;
+        clave = q.name; return true;
+      });
+    }
+    if (clave) S.tiempos[clave] = Math.round(((S.tiempos[clave] || 0) + (ahora - m.ms) / 1000) * 10) / 10;
+  }
+  S.tMarca = pag === null || pag === undefined ? null : { pag: pag, ms: ahora };
+}
+document.addEventListener('visibilitychange', function () {
+  if (!S) return;
+  if (document.hidden) { if (S.tMarca) { S.tOculto = S.tMarca.pag; marcarTiempo(null); guardarBorrador(); } }
+  else if (S.tOculto !== null && S.tOculto !== undefined && !S.tMarca) { S.tMarca = { pag: S.tOculto, ms: Date.now() }; S.tOculto = null; }
+});
 
 /* ======================= Preguntas ======================= */
 function idq(q) { return 'q_' + q.name.replace(/[^A-Za-z0-9_]/g, '_'); }
@@ -1140,7 +1212,7 @@ function pantallaFinal() {
     var malo = PAGINAS[i].items.some(function (j) { return !!errorDe(Q[j]); });
     if (malo) { mostrarPagina(i, 1); setTimeout(function () { validarPagina(S.pagina); }, 50); toast('Hay una respuesta pendiente o inválida'); return; }
   }
-  S.pagina = PAGINAS.length; guardarBorrador();
+  S.pagina = PAGINAS.length; marcarTiempo('rev'); guardarBorrador();
   $('hSalir').classList.remove('oculto');
   audioSegunPagina(null);
   cabecera(100);
@@ -1172,6 +1244,7 @@ function finalizar(estado) {
 }
 
 function finalizar2(estado) {
+  marcarTiempo(null);
   recalcular();
   var valores = {};
   Q.forEach(function (q) { if (q.name) valores[q.name] = valor(q.name); });
@@ -1182,7 +1255,8 @@ function finalizar2(estado) {
     usuario: SESION ? SESION.usuario : '', token: SESION ? SESION.token : '',
     version: DEF.settings.version, meta: S.meta || {}, valores: valores,
     audioEstado: S.audioGrabo ? 'pendiente de subir' : (S.audioEstado || ''),
-    estado: estado || 'completa', nota: S.nota || '', dispositivo: codigoDispositivo()
+    estado: estado || 'completa', nota: S.nota || '', dispositivo: codigoDispositivo(),
+    tiempos: S.tiempos || {}
   };
   anotarEntrevista(rec.uuid, { dia: rec.fin.slice(0, 10), estado: rec.estado, subida: false }, rec.usuario);
   var pend = pendientes(); pend.push(rec);
@@ -1198,7 +1272,7 @@ function finalizar2(estado) {
   $('fInicio').onclick = pantallaInicio;
   cabecera(0);
   if (!LS.get(kPend(), null)) { // almacenamiento no disponible: enviar directo
-    llamar('enviarRegistro', rec).then(function () { $('fEstado').textContent = 'Enviada ✔'; })
+    llamar('enviarRegistro', conZona(rec)).then(function () { $('fEstado').textContent = 'Enviada ✔'; })
       .catch(function (e) { $('fEstado').textContent = 'No se pudo enviar: ' + (e.message || e); });
     return;
   }
@@ -1221,7 +1295,7 @@ function enviarPendientes(silencioso) {
     var rec = l[0];
     // Toma la sesión actual si el registro se guardó sin token válido
     if (REQ_LOGIN && SESION && rec.usuario === SESION.usuario) rec.token = SESION.token;
-    return llamar('enviarRegistro', rec).then(function (resp) {
+    return llamar('enviarRegistro', conZona(rec)).then(function (resp) {
       anotarEntrevista(rec.uuid, { dia: String(rec.fin || '').slice(0, 10), estado: rec.estado || 'completa', subida: true,
                                    id: resp && resp.id ? resp.id : '' }, rec.usuario);
       return guardarCopiaEnviada(rec);
@@ -1238,6 +1312,7 @@ function enviarPendientes(silencioso) {
     var quedan = pendientes().length;
     cabecera();
     if (!silencioso && (enviados || error || quedan)) toast(error ? 'No se pudo enviar (' + (error.message || error) + '). Quedan ' + quedan + '.' : 'Enviadas: ' + enviados, 4000);
+    reportarEstado();
     if (!S && $('iEnv')) pantallaInicio();
     return { enviados: enviados, quedan: quedan, error: error ? String(error.message || error) : '' };
   });
@@ -1457,7 +1532,7 @@ function reenviarCopias() {
       return pr.then(function () {
         var rec = x.rec;
         if (REQ_LOGIN && SESION && rec.usuario === SESION.usuario) rec.token = SESION.token;
-        return llamar('enviarRegistro', rec).then(function () { n++; });
+        return llamar('enviarRegistro', conZona(rec)).then(function () { n++; });
       });
     }, Promise.resolve());
   }).then(function () {
