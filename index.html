@@ -577,7 +577,47 @@ function arrancar() {
 
 /** Elegir encuesta: con sesión, las encuestas asignadas al usuario (se guardan para usarlas sin señal);
  *  sin sesión, las ya abiertas en este teléfono. Siempre se puede escribir un código. */
+/* ======================= Botón atrás del celular =======================
+   Dentro de una encuesta se deja una entrada "guardia" en el historial: el botón atrás no sale de la app.
+   En la entrevista = Anterior (en la primera pantalla, el diálogo de salir); en otras pantallas = inicio de
+   la encuesta; en el inicio de la encuesta = lista de encuestas. En la lista, atrás sale de la app. */
+var PANT = '', GUARDIA = false;
+function guardia() {
+  try {
+    if (EN_APPS_SCRIPT) { if (!GUARDIA) { google.script.history.push({ fc: 1 }); GUARDIA = true; } return; }
+    if (!(history.state && history.state.fc)) history.pushState({ fc: 1 }, '', location.href);
+  } catch (e) {}
+}
+function alAtras() {
+  GUARDIA = false;
+  if (!$('menu').classList.contains('oculto')) { cerrarMenu(); guardia(); return; }
+  if (S) {
+    clearTimeout(_tAvance);
+    if (!$('nav').classList.contains('oculto') && !$('btnAnt').disabled) $('btnAnt').click();
+    else dialogoSalir();
+    guardia(); return;
+  }
+  if (!CODIGO) return;                            // lista de encuestas o ingreso: atrás sale de la app
+  if (PANT !== 'inicio' && DEF && (SESION || !REQ_LOGIN)) { pantallaInicio(); guardia(); return; }
+  volverALista();
+}
+try {
+  if (EN_APPS_SCRIPT) google.script.history.setChangeHandler(alAtras);
+  else window.addEventListener('popstate', alAtras);
+} catch (e) {}
+/** Sale de la encuesta y muestra la lista de encuestas asignadas. */
+function volverALista() {
+  if (S && !confirm('La entrevista en curso queda en pausa en este teléfono. ¿Volver a la lista de encuestas?')) { guardia(); return; }
+  if (S) { try { guardarBorrador(); } catch (e) {} }
+  if (typeof descartarAudio === 'function' && S) { try { descartarAudio(); } catch (e) {} }
+  CODIGO = ''; DEF = null; S = null; PANT = '';
+  try { localStorage.removeItem('fc_ultimo'); } catch (e) {}
+  if (!EN_APPS_SCRIPT && history.replaceState) { try { history.replaceState(null, '', location.pathname); } catch (e) {} }
+  if (LS.get(K_SES, null) || !REQ_LOGIN) pantallaElegir(); else pantallaLogin();
+}
+
 function pantallaElegir() {
+  PANT = 'elegir';
   $('hMenu').classList.add('oculto'); $('hSalir').classList.add('oculto'); cerrarMenu();
   $('nav').classList.add('oculto');
   $('hTitulo').textContent = 'Form Collect'; document.title = 'Form Collect';
@@ -587,14 +627,10 @@ function pantallaElegir() {
   var h = '<div class="card"><div class="grupo-tit">' + (ses ? 'Mis encuestas' : 'Elegir encuesta') + '</div>' +
           (ses ? '<div class="hint">' + esc(ses.nombre || ses.usuario) + ' (' + esc(ses.usuario) + ') · toque la encuesta en la que va a trabajar</div>' : '') +
           '<div id="eLista"></div>' +
-          '<details style="margin-top:12px"><summary class="hint">Abrir otra encuesta por código</summary>' +
-          '<input type="text" id="eCod" autocapitalize="characters" placeholder="CÓDIGO"><br><br>' +
-          '<button class="btn sec ancho" id="eOk">Abrir</button></details>' +
           (ses ? '<button class="btn sec ancho" id="eSalir" style="margin-top:12px">Cerrar sesión</button>'
                : '<button class="btn ancho" id="eIngresar" style="margin-top:12px">Iniciar sesión</button>') + '</div>';
   $('main').innerHTML = h;
   pintarListaEncuestas(ses);
-  $('eOk').onclick = function () { var v = $('eCod').value.trim(); if (v) cambiarEncuesta(v); };
   if ($('eIngresar')) $('eIngresar').onclick = function () { pantallaLogin(); };
   if ($('eSalir')) $('eSalir').onclick = function () {
     if (!confirm('¿Cerrar sesión en este teléfono? Las entrevistas guardadas se conservan.')) return;
@@ -621,7 +657,7 @@ function pintarListaEncuestas(ses) {
            esc(e.nombre || e.codigo) + ' <small>(' + esc(e.codigo) + ')</small></button>';
   }).join('');
   else h = '<div class="hint">' + (ses ? 'No tiene encuestas activas asignadas. Consulte con su supervisor.'
-                                        : 'Inicie sesión para ver sus encuestas, o abra una por código.') + '</div>';
+                                        : 'Inicie sesión para ver sus encuestas.') + '</div>';
   $('eLista').innerHTML = h;
   Array.prototype.forEach.call(document.querySelectorAll('#eLista [data-c]'), function (b) {
     b.onclick = function () { cambiarEncuesta(b.getAttribute('data-c')); };
@@ -915,6 +951,7 @@ var ICONO_OJO = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" str
 var ICONO_OJO_TACHADO = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2.6 3.6M6.6 6.6C3.7 8.5 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><line x1="3" y1="3" x2="21" y2="21"/></svg>';
 
 function pantallaLogin() {
+  PANT = 'login';
   $('hMenu').classList.add('oculto'); $('hSalir').classList.add('oculto'); cerrarMenu();
   $('nav').classList.add('oculto');
   cabecera(0);
@@ -927,7 +964,7 @@ function pantallaLogin() {
     '<button type="button" id="lVer" class="ojo" aria-label="Mostrar clave" title="Mostrar clave">' + ICONO_OJO + '</button></div><br>' +
     '<div class="err-msg" id="lErr" style="display:block"></div>' +
     '<button class="btn ancho" id="lBtn">Entrar</button>' +
-    '<button class="btn sec ancho" id="lOtra">' + (CODIGO ? 'Cambiar de encuesta' : 'Abrir encuesta por código') + '</button></div>';
+    (CODIGO ? '<button class="btn sec ancho" id="lOtra">Ver mis encuestas</button>' : '') + '</div>';
   $('lBtn').onclick = function () {
     var b = this; b.disabled = true; $('lErr').textContent = '';
     llamar(CODIGO ? 'iniciarSesion' : 'ingresar', $('lUsr').value, $('lClave').value).then(function (r) {
@@ -945,7 +982,7 @@ function pantallaLogin() {
   var ant = LS.get(K_SES, null);
   if (ant && ant.usuario) $('lUsr').value = ant.usuario;
   if (LOGIN_MSG) $('lErr').textContent = LOGIN_MSG;
-  if ($('lOtra')) $('lOtra').onclick = pantallaElegir;
+  if ($('lOtra')) $('lOtra').onclick = volverALista;
   $('lVer').onclick = function () {
     var c = $('lClave'), ver = c.type === 'password';
     c.type = ver ? 'text' : 'password';
@@ -956,7 +993,8 @@ function pantallaLogin() {
 }
 
 function pantallaInicio() {
-  S = null;
+  S = null; PANT = 'inicio';
+  guardia();
   reportarEstado();
   $('nav').classList.add('oculto'); $('hSalir').classList.add('oculto');
   cabecera(0);
@@ -1002,7 +1040,7 @@ function continuarEntrevista(uuid) {
   if (!b) return;
   $('hMenu').classList.add('oculto'); cerrarMenu();
   S = b; S.tMarca = null; S.tOculto = null;
-  aplicarRotacion();
+  aplicarRotacion(); PANT = 'entrevista'; guardia();
   if (modoAudio() === 'toda') iniciarAudio('');
   recalcular(); mostrarPagina(Math.min(S.pagina || 0, PAGINAS.length - 1), 1);
 }
@@ -1043,6 +1081,7 @@ $('hSalir').onclick = dialogoSalir;
 
 /* ======================= Mis entrevistas ======================= */
 function pantallaMisEntrevistas() {
+  PANT = 'mis'; guardia();
   $('hMenu').classList.add('oculto'); $('nav').classList.add('oculto');
   logCompleto().then(function (log) {
     return contarAudios().then(function () { dibujarMisEntrevistas(log); reportarEstado(true); });
@@ -1216,7 +1255,7 @@ function abrirMenu() {
   if ($('mOtra')) $('mOtra').onclick = function () {
     cerrarMenu();
     if (Object.keys(enPausa()).length && !confirm('Las entrevistas en pausa quedan guardadas y podrá continuarlas al volver. ¿Cambiar?')) return;
-    pantallaElegir();
+    volverALista();
   };
   if ($('mSalir')) $('mSalir').onclick = function () {
     cerrarMenu();
@@ -1232,7 +1271,7 @@ function nuevaEncuesta() {
   $('hMenu').classList.add('oculto'); cerrarMenu();
   descartarAudio();
   S = { uuid: nuevoUuid(), inicio: fechaHora(new Date()), inicioMs: Date.now(), valores: {}, pagina: 0, meta: {} };
-  aplicarRotacion();
+  aplicarRotacion(); PANT = 'entrevista'; guardia();
   Q.forEach(function (q) {
     if (!q.name || !q.default) return;
     var d = q.default.trim();
@@ -1627,7 +1666,7 @@ function finalizar2(estado) {
   var pend = pendientes(); pend.push(rec);
   if (!LS.set(kPend(), pend)) { alert('No se pudo guardar en este equipo (almacenamiento lleno o bloqueado). Se intentará enviar directamente.'); }
   quitarDePausa(S.uuid);
-  S = null;
+  S = null; PANT = 'fin'; guardia();
   $('nav').classList.add('oculto'); $('hSalir').classList.add('oculto');
   $('main').innerHTML = '<div class="card centro"><div class="exito">✔ Entrevista ' + (estado === 'incompleta' ? 'guardada como incompleta' : 'guardada') + '</div>' +
     '<p class="hint" id="fEstado">Enviando…</p>' +
