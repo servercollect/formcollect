@@ -797,6 +797,10 @@ function contarPorDia(log, audios) {
   return { t: t, dias: dias };
 }
 
+function estadoReporte(txt) {
+  LS.set('fc_repest_' + CODIGO, txt);
+  if ($('mRep')) $('mRep').textContent = txt;
+}
 /** Manda al servidor el resumen de este teléfono (hoja "encuestadores", para el supervisor).
     Se llama al volver al inicio y después de cada envío; si no hay señal, se intenta la próxima vez. */
 var REPORTE_T = null;
@@ -812,13 +816,18 @@ function reportarEstado(ya) {
         var dias = Object.keys(c.dias).sort().map(function (d) { var f = c.dias[d]; return [d, f.comp, f.inc, f.desc, f.pend, f.pausa, f.aud]; });
         var firma = JSON.stringify(dias), k = 'fc_rep_' + CODIGO + '_' + usuario, prev = LS.get(k, null);
         // Si no cambió nada, se reporta como máximo cada 30 minutos (para que se vea "Último reporte")
-        if (prev && prev.firma === firma && Date.now() - prev.ms < 30 * 60000) return;
+        if (!ya && prev && prev.firma === firma && Date.now() - prev.ms < 30 * 60000) return;
         return llamar('reportarEncuestador', conZona({
           usuario: usuario, token: SESION ? SESION.token : '', nombre: SESION ? SESION.nombre || '' : '',
           dispositivo: codigoDispositivo(), dias: dias
-        })).then(function () { LS.set(k, { firma: firma, ms: Date.now() }); });
+        })).then(function (r) {
+          LS.set(k, { firma: firma, ms: Date.now() });
+          estadoReporte('Reporte al supervisor: enviado ' + fechaHora(new Date()).slice(11, 16) + ' (' + dias.length + ' día(s))');
+        });
       });
-    }).catch(function () { /* sin señal: se reintenta la próxima vez */ });
+    }).catch(function (e) {   // sin señal: se reintenta la próxima vez
+      estadoReporte('Reporte al supervisor: no se pudo enviar (' + (e && e.message || e) + ')');
+    });
   }, ya ? 0 : 1500);
 }
 
@@ -849,7 +858,8 @@ function dibujarMisEntrevistas(log) {
     (filas ? '<table class="tdias"><tr class="cab"><td>Día</td><td>Compl.</td><td>Incom.</td><td>Desc.</td><td>Pend.</td><td>Pausa</td></tr>' + filas +
       '<tr class="tot"><td>Total</td><td>' + t.comp + '</td><td>' + t.inc + '</td><td>' + t.desc + '</td><td>' + t.pend + '</td><td>' + t.pausa + '</td></tr></table>'
       : '<div class="hint">Todavía no hay entrevistas en este teléfono.</div>') +
-    '</div><div class="pie centro">Cuenta las entrevistas hechas en este teléfono · ' + fechaHora(new Date()).slice(11, 16) + '</div>';
+    '</div><div class="pie centro">Cuenta las entrevistas hechas en este teléfono · ' + fechaHora(new Date()).slice(11, 16) +
+    '<br><span id="mRep">' + esc(LS.get('fc_repest_' + CODIGO, '')) + '</span></div>';
   $('main').innerHTML = h;
   $('mVolver').onclick = pantallaInicio;
   window.scrollTo(0, 0);
