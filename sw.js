@@ -1,6 +1,6 @@
 /* Form Collect – service worker: guarda la app en el teléfono para abrirla sin señal.
    La página se busca primero en internet (así llegan las actualizaciones) y, si no hay señal, se usa la copia guardada. */
-const CACHE = 'formcollect-202612142000';
+const CACHE = 'formcollect-202612142300';
 const ARCHIVOS = ['./', './index.html', './config.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {

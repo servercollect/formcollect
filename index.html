@@ -1202,13 +1202,10 @@ function consultarServidor(subidasTelefono) {
   function mostrar(r, cuando, sinSenal) {
     if (!$('mSrv')) return;
     if (!r) { $('mSrv').textContent = 'Sin conexión: se mostrará cuando haya señal.'; return; }
-    var difiere = r.total !== subidasTelefono;
     $('mSrv').innerHTML =
       '<div class="srvnum"><b>' + r.total + '</b> entrevista(s): ' + r.completas + ' completa(s), ' + r.incompletas + ' incompleta(s)</div>' +
       (r.ultima ? '<div>Última recibida: ' + esc(fechaCorta(r.ultima)) + '</div>' : '') +
-      '<div>' + (sinSenal ? 'Sin conexión · dato del ' : 'Actualizado ') + esc(cuando) + '</div>' +
-      (difiere ? '<div class="srvaviso">El servidor tiene ' + r.total + ' y este teléfono registra ' + subidasTelefono +
-        ' subidas. Puede deberse a entrevistas hechas en otro teléfono o a filas borradas en la hoja; si faltan, use ☰ > Reenviar entrevistas.</div>' : '');
+      '<div>' + (sinSenal ? 'Sin conexión · dato del ' : 'Actualizado ') + esc(cuando) + '</div>';
   }
   var guardado = LS.get(k, null);
   llamar('resumenEncuestador', { usuario: SESION ? SESION.usuario : '', token: SESION ? SESION.token : '' })

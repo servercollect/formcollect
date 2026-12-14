@@ -1,7 +1,7 @@
 {
   "name": "Form Collect",
   "short_name": "Form Collect",
-  "description": "Encuestas desde un XLSForm, con trabajo sin señal. © Rafael Gutiérrez",
+  "description": "Encuestas desde un XLSForm, con trabajo sin señal.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
