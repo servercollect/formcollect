@@ -16,6 +16,8 @@
   body { margin:0; font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif; background:var(--fondo); color:var(--txt); font-size:16px; }
   header { background:var(--pri); color:#fff; padding:10px 52px 10px 14px; position:sticky; top:0; z-index:5; }
   header .t { font-weight:600; font-size:17px; }
+  header .icono-usr { width:15px; height:15px; vertical-align:-2px; margin-right:5px; }
+  header .t .hlogo { width:24px; height:24px; vertical-align:middle; margin:-3px 8px 0 0; }
   header .s { font-size:13px; opacity:.85; margin-top:2px; display:flex; justify-content:space-between; gap:8px; }
   .barra { height:4px; background:rgba(255,255,255,.25); margin-top:8px; border-radius:2px; overflow:hidden; }
   .barra div { height:100%; background:#fff; width:0; transition:width .2s; }
@@ -97,7 +99,7 @@
 </head>
 <body>
 <header>
-  <div class="t" id="hTitulo">Form Collect</div>
+  <div class="t" id="hTitulo"></div>
   <button id="hSalir" class="hmenu hsalir oculto" aria-label="Salir de la entrevista" title="Salir de la entrevista">
     <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
     <span>Salir</span>
@@ -581,7 +583,18 @@ function arrancar() {
    Dentro de una encuesta se deja una entrada "guardia" en el historial: el botón atrás no sale de la app.
    En la entrevista = Anterior (en la primera pantalla, el diálogo de salir); en otras pantallas = inicio de
    la encuesta; en el inicio de la encuesta = lista de encuestas. En la lista, atrás sale de la app. */
-var PANT = '', GUARDIA = false;
+var PANT = '', GUARDIA = false, AVISO_LISTA = '';
+var LOGO = 'data:image/png;base64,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';
+/** Nombre del encuestador en la cabecera, con un ícono blanco (el emoji 👤 sale azul y no se ve). */
+function ponerUsuario(nombre) {
+  $('hUsuario').innerHTML = nombre ? '<svg class="icono-usr" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
+    '<circle cx="12" cy="8" r="4.2"/><path d="M3.5 21c0-4.4 3.8-7.5 8.5-7.5s8.5 3.1 8.5 7.5z"/></svg>' + esc(nombre) : '';
+}
+/** Título de la app (pantallas sin encuesta): ícono + "Form Collect". */
+function tituloApp() {
+  $('hTitulo').innerHTML = '<img class="hlogo" src="' + LOGO + '" alt="">Form Collect';
+  document.title = 'Form Collect';
+}
 function guardia() {
   try {
     if (EN_APPS_SCRIPT) { if (!GUARDIA) { google.script.history.push({ fc: 1 }); GUARDIA = true; } return; }
@@ -620,16 +633,17 @@ function pantallaElegir() {
   PANT = 'elegir';
   $('hMenu').classList.add('oculto'); $('hSalir').classList.add('oculto'); cerrarMenu();
   $('nav').classList.add('oculto');
-  $('hTitulo').textContent = 'Form Collect'; document.title = 'Form Collect';
+  tituloApp();
   $('hEstado').textContent = ''; $('hBarra').firstElementChild.style.width = '0%';
   var ses = LS.get(K_SES, null);
-  $('hUsuario').textContent = ses && ses.nombre ? '👤 ' + ses.nombre : '';
+  ponerUsuario(ses && ses.nombre);
   var h = '<div class="card"><div class="grupo-tit">' + (ses ? 'Mis encuestas' : 'Elegir encuesta') + '</div>' +
           (ses ? '<div class="hint">' + esc(ses.nombre || ses.usuario) + ' (' + esc(ses.usuario) + ') · toque la encuesta en la que va a trabajar</div>' : '') +
+          (AVISO_LISTA ? '<div class="err-msg" style="display:block">' + esc(AVISO_LISTA) + '</div>' : '') +
           '<div id="eLista"></div>' +
           (ses ? '<button class="btn sec ancho" id="eSalir" style="margin-top:12px">Cerrar sesión</button>'
                : '<button class="btn ancho" id="eIngresar" style="margin-top:12px">Iniciar sesión</button>') + '</div>';
-  $('main').innerHTML = h;
+  $('main').innerHTML = h; AVISO_LISTA = '';
   pintarListaEncuestas(ses);
   if ($('eIngresar')) $('eIngresar').onclick = function () { pantallaLogin(); };
   if ($('eSalir')) $('eSalir').onclick = function () {
@@ -729,6 +743,7 @@ function iniciarCon(r) {
   limpiarCopias();
   enviarPendientes(true);
 }
+if (!$('hTitulo').textContent.trim() || $('hTitulo').textContent.trim() === 'Form Collect') tituloApp();
 setTimeout(arrancar, 0);     // al terminar de cargar todo el script
 
 /** Páginas: un grupo de primer nivel con appearance "field-list" es una sola página;
@@ -939,7 +954,7 @@ function vueltasParaGuardar() {
 
 /* ======================= Pantallas ======================= */
 function cabecera(prog) {
-  $('hUsuario').textContent = SESION && SESION.nombre ? '👤 ' + SESION.nombre : '';
+  ponerUsuario(SESION && SESION.nombre);
   var n = DEF ? pendientes().length : 0;
   var na = AUD_PEND ? ' · 🎧 ' + AUD_PEND + ' audio(s)' : '';
   $('hEstado').textContent = (AUDIO && AUDIO.rec ? '🎙 ' : '') +
@@ -955,34 +970,37 @@ function pantallaLogin() {
   $('hMenu').classList.add('oculto'); $('hSalir').classList.add('oculto'); cerrarMenu();
   $('nav').classList.add('oculto');
   cabecera(0);
+  // Antes de ingresar no se muestra ninguna encuesta (aunque el enlace traiga ?p=)
+  tituloApp();
+  $('hEstado').textContent = ''; $('hUsuario').textContent = '';
   $('main').innerHTML =
     '<div class="card"><div class="grupo-tit">Iniciar sesión</div>' +
-    (CODIGO ? '<div class="hint">Encuesta <b>' + esc(CODIGO) + '</b> · ' + esc(DEF ? DEF.settings.form_title : '') + '</div>'
-            : '<div class="hint">Ingrese una sola vez en este teléfono; luego verá sus encuestas asignadas.</div>') +
+    '<div class="hint">Ingrese una sola vez en este teléfono; luego verá sus encuestas asignadas.</div>' +
     '<div class="lbl">Usuario</div><input type="text" id="lUsr" autocomplete="username" autocapitalize="none"><br><br>' +
     '<div class="lbl">Clave</div><div class="clave"><input type="password" id="lClave" autocomplete="current-password">' +
     '<button type="button" id="lVer" class="ojo" aria-label="Mostrar clave" title="Mostrar clave">' + ICONO_OJO + '</button></div><br>' +
     '<div class="err-msg" id="lErr" style="display:block"></div>' +
-    '<button class="btn ancho" id="lBtn">Entrar</button>' +
-    (CODIGO ? '<button class="btn sec ancho" id="lOtra">Ver mis encuestas</button>' : '') + '</div>';
+    '<button class="btn ancho" id="lBtn">Entrar</button></div>';
   $('lBtn').onclick = function () {
     var b = this; b.disabled = true; $('lErr').textContent = '';
-    llamar(CODIGO ? 'iniciarSesion' : 'ingresar', $('lUsr').value, $('lClave').value).then(function (r) {
+    llamar('ingresar', $('lUsr').value, $('lClave').value).then(function (r) {
       b.disabled = false;
       if (!r.ok) { $('lErr').textContent = r.mensaje; return; }
       SESION = { usuario: r.usuario, nombre: r.nombre, token: r.token };
       LS.set(K_SES, SESION); LOGIN_MSG = '';
-      if (r.encuestas) LS.set('fc_asignadas', r.encuestas);
-      if (!CODIGO) { pantallaElegir(); return; }
-      LS.set(kSes(), SESION);
-      pantallaInicio();
+      var asig = r.encuestas || [];
+      LS.set('fc_asignadas', asig);
+      if (!CODIGO || !DEF) { pantallaElegir(); return; }
+      // El enlace traía una encuesta: se abre solo si está asignada al usuario
+      if (asig.some(function (e) { return e.codigo === CODIGO; })) { LS.set(kSes(), SESION); pantallaInicio(); return; }
+      AVISO_LISTA = 'La encuesta ' + CODIGO + ' no está asignada a ' + (r.nombre || r.usuario) + '.';
+      SESION = null; volverALista();
     }).catch(function (e) { b.disabled = false; $('lErr').textContent = 'Error de conexión: ' + (e.message || e); });
   };
   $('lClave').onkeydown = function (ev) { if (ev.key === 'Enter') $('lBtn').click(); };
   var ant = LS.get(K_SES, null);
   if (ant && ant.usuario) $('lUsr').value = ant.usuario;
   if (LOGIN_MSG) $('lErr').textContent = LOGIN_MSG;
-  if ($('lOtra')) $('lOtra').onclick = volverALista;
   $('lVer').onclick = function () {
     var c = $('lClave'), ver = c.type === 'password';
     c.type = ver ? 'text' : 'password';
@@ -994,6 +1012,7 @@ function pantallaLogin() {
 
 function pantallaInicio() {
   S = null; PANT = 'inicio';
+  if (DEF) { $('hTitulo').textContent = DEF.settings.form_title; document.title = DEF.settings.form_title; }
   guardia();
   reportarEstado();
   $('nav').classList.add('oculto'); $('hSalir').classList.add('oculto');
