@@ -66,6 +66,9 @@
   .mgrid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
   .mtile { border:1px solid var(--borde); border-radius:10px; padding:10px; }
   .mnum { font-size:26px; font-weight:600; line-height:1.2; }
+  .srvnum { font-size:15px; color:var(--txt); margin:4px 0; }
+  .srvnum b { font-size:22px; color:var(--pri2); }
+  .srvaviso { margin-top:8px; padding:8px 10px; background:#fff7e0; border:1px solid #f0d58c; border-radius:8px; color:var(--txt); }
   .tdias { width:100%; border-collapse:collapse; font-size:14px; table-layout:fixed; margin-top:6px; }
   .tdias td { padding:7px 0; border-top:1px solid #eef1f4; text-align:right; }
   .tdias td:first-child { text-align:left; width:32%; padding-left:4px; }
@@ -402,6 +405,19 @@ var API = '', CODIGO = '';
   if (CODIGO) lsSet('fc_ultimo', CODIGO);
 })();
 function claveApi() { return CODIGO; }
+
+/** Código corto de este teléfono (como el D… de SurveyToGo): se crea una vez y se conserva. */
+function codigoDispositivo() {
+  var d = '';
+  try { d = localStorage.getItem('fc_dispositivo') || ''; } catch (e) {}
+  if (!d) {
+    var letras = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', a = new Uint8Array(6);
+    (window.crypto || {}).getRandomValues ? crypto.getRandomValues(a) : a.forEach(function (x, i) { a[i] = Math.random() * 256; });
+    d = 'D' + Array.prototype.map.call(a, function (x) { return letras[x % letras.length]; }).join('');
+    try { localStorage.setItem('fc_dispositivo', d); } catch (e) {}
+  }
+  return d;
+}
 
 /** Encuestas abiertas alguna vez en este teléfono: {CODIGO: título}. */
 function encuestasConocidas() { return LS.get('fc_encuestas', {}); }
@@ -775,12 +791,15 @@ function dibujarMisEntrevistas(log) {
   }).join('');
   var h = '<button class="btn sec" id="mVolver" style="margin-bottom:10px">‹ Volver</button>' +
     '<div class="card"><div class="grupo-tit" style="margin-bottom:4px">Mis entrevistas</div>' +
-    '<div class="hint">Encuesta ' + esc(CODIGO) + (SESION && SESION.usuario ? ' · ' + esc(SESION.nombre || '') + ' (' + esc(SESION.usuario) + ')' : '') + '</div>' +
+    '<div class="hint">Encuesta ' + esc(CODIGO) + (SESION && SESION.usuario ? ' · ' + esc(SESION.nombre || '') + ' (' + esc(SESION.usuario) + ')' : '') +
+    ' · dispositivo ' + esc(codigoDispositivo()) + '</div>' +
     '<div class="mgrid">' +
       tarjeta('Subidas completas', t.comp, 'var(--ok)') + tarjeta('Subidas incompletas', t.inc, '#b26a00') +
       tarjeta('Pendientes por subir', t.pend, 'var(--txt)') + tarjeta('Audios por subir', AUD_PEND, 'var(--txt)') +
       tarjeta('En pausa', pausa, 'var(--pri)') + tarjeta('Descartadas', t.desc, 'var(--err)') +
     '</div></div>' +
+    '<div class="card"><div class="lbl">Recibidas en el servidor</div>' +
+    '<div id="mSrv" class="hint">Consultando…</div></div>' +
     '<div class="card"><div class="lbl">Detalle por día</div>' +
     (filas ? '<table class="tdias"><tr class="cab"><td>Día</td><td>Compl.</td><td>Incom.</td><td>Desc.</td><td>Pend.</td></tr>' + filas +
       '<tr class="tot"><td>Total</td><td>' + t.comp + '</td><td>' + t.inc + '</td><td>' + t.desc + '</td><td>' + t.pend + '</td></tr></table>'
@@ -789,6 +808,32 @@ function dibujarMisEntrevistas(log) {
   $('main').innerHTML = h;
   $('mVolver').onclick = pantallaInicio;
   window.scrollTo(0, 0);
+  consultarServidor(t.comp + t.inc);
+}
+
+/** Cifra oficial: entrevistas de este encuestador que llegaron a la hoja de datos. */
+function consultarServidor(subidasTelefono) {
+  var k = 'fc_srv_' + CODIGO + '_' + (SESION ? SESION.usuario : '');
+  function mostrar(r, cuando, sinSenal) {
+    if (!$('mSrv')) return;
+    if (!r) { $('mSrv').textContent = 'Sin conexión: se mostrará cuando haya señal.'; return; }
+    var difiere = r.total !== subidasTelefono;
+    $('mSrv').innerHTML =
+      '<div class="srvnum"><b>' + r.total + '</b> entrevista(s): ' + r.completas + ' completa(s), ' + r.incompletas + ' incompleta(s)</div>' +
+      (r.ultima ? '<div>Última recibida: ' + esc(fechaCorta(r.ultima)) + '</div>' : '') +
+      '<div>' + (sinSenal ? 'Sin conexión · dato del ' : 'Actualizado ') + esc(cuando) + '</div>' +
+      (difiere ? '<div class="srvaviso">El servidor tiene ' + r.total + ' y este teléfono registra ' + subidasTelefono +
+        ' subidas. Puede deberse a entrevistas hechas en otro teléfono o a filas borradas en la hoja; si faltan, use ☰ > Reenviar entrevistas.</div>' : '');
+  }
+  var guardado = LS.get(k, null);
+  llamar('resumenEncuestador', { usuario: SESION ? SESION.usuario : '', token: SESION ? SESION.token : '' })
+    .then(function (r) {
+      var cuando = fechaCorta(fechaHora(new Date()));
+      LS.set(k, { r: r, cuando: cuando });
+      mostrar(r, cuando, false);
+    }).catch(function () {
+      if (guardado) mostrar(guardado.r, guardado.cuando, true); else mostrar(null);
+    });
 }
 
 /* ======================= Menú ☰ (pantalla de inicio) ======================= */
@@ -1137,7 +1182,7 @@ function finalizar2(estado) {
     usuario: SESION ? SESION.usuario : '', token: SESION ? SESION.token : '',
     version: DEF.settings.version, meta: S.meta || {}, valores: valores,
     audioEstado: S.audioGrabo ? 'pendiente de subir' : (S.audioEstado || ''),
-    estado: estado || 'completa', nota: S.nota || ''
+    estado: estado || 'completa', nota: S.nota || '', dispositivo: codigoDispositivo()
   };
   anotarEntrevista(rec.uuid, { dia: rec.fin.slice(0, 10), estado: rec.estado, subida: false }, rec.usuario);
   var pend = pendientes(); pend.push(rec);
@@ -1176,8 +1221,9 @@ function enviarPendientes(silencioso) {
     var rec = l[0];
     // Toma la sesión actual si el registro se guardó sin token válido
     if (REQ_LOGIN && SESION && rec.usuario === SESION.usuario) rec.token = SESION.token;
-    return llamar('enviarRegistro', rec).then(function () {
-      anotarEntrevista(rec.uuid, { dia: String(rec.fin || '').slice(0, 10), estado: rec.estado || 'completa', subida: true }, rec.usuario);
+    return llamar('enviarRegistro', rec).then(function (resp) {
+      anotarEntrevista(rec.uuid, { dia: String(rec.fin || '').slice(0, 10), estado: rec.estado || 'completa', subida: true,
+                                   id: resp && resp.id ? resp.id : '' }, rec.usuario);
       return guardarCopiaEnviada(rec);
     }).then(function () {
       var l2 = pendientes().filter(function (x) { return x.uuid !== rec.uuid; });
