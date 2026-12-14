@@ -14,7 +14,7 @@
   :root { --pri:#1f6f8b; --pri2:#15536a; --fondo:#f3f5f7; --borde:#d5dbe1; --txt:#1d2733; --suave:#5d6b7a; --err:#c0392b; --ok:#2e7d32; }
   * { box-sizing:border-box; }
   body { margin:0; font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif; background:var(--fondo); color:var(--txt); font-size:16px; }
-  header { background:var(--pri); color:#fff; padding:10px 14px; position:sticky; top:0; z-index:5; }
+  header { background:var(--pri); color:#fff; padding:10px 52px 10px 14px; position:sticky; top:0; z-index:5; }
   header .t { font-weight:600; font-size:17px; }
   header .s { font-size:13px; opacity:.85; margin-top:2px; display:flex; justify-content:space-between; gap:8px; }
   .barra { height:4px; background:rgba(255,255,255,.25); margin-top:8px; border-radius:2px; overflow:hidden; }
@@ -61,18 +61,33 @@
   .clave input { padding-right:48px; }
   .ojo { position:absolute; right:4px; top:50%; transform:translateY(-50%); border:0; background:none; color:var(--suave); padding:6px 8px; cursor:pointer; display:flex; }
   .ojo:hover, .ojo:focus { color:var(--pri); }
+  .hmenu { position:absolute; right:8px; top:6px; background:none; border:0; color:#fff; padding:6px; cursor:pointer; display:flex; }
+  #menuFondo { position:fixed; inset:0; background:rgba(0,0,0,.25); z-index:7; }
+  #menu { position:fixed; top:52px; right:8px; width:min(320px, calc(100% - 16px)); background:#fff; border-radius:10px;
+          box-shadow:0 8px 28px rgba(0,0,0,.22); z-index:8; overflow:hidden; }
+  #menu button { display:block; width:100%; text-align:left; background:none; border:0; border-bottom:1px solid #eef1f4;
+                 padding:14px 16px; font-size:16px; color:var(--txt); cursor:pointer; }
+  #menu button:disabled { color:#a9b4bf; cursor:default; }
+  #menu button.peligro { color:var(--err); }
+  #menu .msec { padding:10px 16px 4px; font-size:12px; font-weight:600; color:var(--suave); text-transform:uppercase; letter-spacing:.03em; }
+  #menu .mnota { padding:0 16px 8px; font-size:12px; color:var(--suave); }
   .pie { color:var(--suave); font-size:12px; margin-top:18px; }
 </style>
 </head>
 <body>
 <header>
   <div class="t" id="hTitulo">Form Collect</div>
+  <button id="hMenu" class="hmenu oculto" aria-label="Menú" title="Menú">
+    <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+  </button>
   <div class="s"><span id="hUsuario"></span><span id="hEstado"></span></div>
   <div class="barra" id="hBarra"><div></div></div>
 </header>
 
 <main id="main"><div class="card centro">Cargando formulario…</div></main>
 
+<div id="menuFondo" class="oculto"></div>
+<div id="menu" class="oculto"></div>
 <footer id="nav" class="oculto">
   <button class="btn sec" id="btnAnt">‹ Anterior</button>
   <button class="btn" id="btnSig">Siguiente ›</button>
@@ -439,6 +454,7 @@ function arrancar() {
 
 /** Elegir encuesta: las ya abiertas en este teléfono (funcionan sin señal) o escribir un código. */
 function pantallaElegir() {
+  $('hMenu').classList.add('oculto'); cerrarMenu();
   $('nav').classList.add('oculto');
   $('hTitulo').textContent = 'Form Collect';
   var c = encuestasConocidas(), h = '<div class="card"><div class="grupo-tit">Elegir encuesta</div>';
@@ -544,6 +560,7 @@ var ICONO_OJO = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" str
 var ICONO_OJO_TACHADO = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2.6 3.6M6.6 6.6C3.7 8.5 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><line x1="3" y1="3" x2="21" y2="21"/></svg>';
 
 function pantallaLogin() {
+  $('hMenu').classList.add('oculto'); cerrarMenu();
   $('nav').classList.add('oculto');
   cabecera(0);
   $('main').innerHTML =
@@ -584,52 +601,70 @@ function pantallaInicio() {
   if (AVISOS.length) h += '<div class="aviso"><b>Avisos:</b><br>' + AVISOS.map(esc).join('<br>') + '</div>';
   h += '<div class="card"><div class="grupo-tit">' + esc(DEF.settings.form_title) + '</div>' +
     '<div class="hint">Encuesta ' + esc(CODIGO) + ' · versión ' + esc(DEF.settings.version || '-') + ' · ' + PAGINAS.length + ' pantallas</div>' +
-    '<button class="btn ancho" id="iNueva"' + (ERRORES.length ? ' disabled' : '') + '>Nueva encuesta</button>';
-  if (borr) h += '<button class="btn sec ancho" id="iCont">Continuar encuesta sin terminar</button>';
+    '<button class="btn ancho" id="iNueva"' + (ERRORES.length ? ' disabled' : '') + '>Nueva entrevista</button>';
+  if (borr) h += '<button class="btn sec ancho" id="iCont">Continuar entrevista sin terminar</button>';
   h += '<button class="btn sec ancho" id="iEnv"' + (n ? '' : ' disabled') + '>Enviar pendientes (' + n + ')</button>';
-  if (!EN_APPS_SCRIPT) {
-    h += '<button class="btn sec ancho" id="iServ">Actualizar formulario</button>';
-    h += '<button class="btn sec ancho" id="iOtra">Cambiar de encuesta</button>';
-  }
-  if (REQ_LOGIN) h += '<button class="btn peligro ancho" id="iSalir">Cerrar sesión</button>';
-  h += '</div><div class="card" id="iRespaldo"><div class="lbl">Copia en este teléfono</div>' +
-    '<div class="hint" id="iNCopias">…</div>' +
-    '<button class="btn sec ancho" id="iReenv">Reenviar encuestas ya enviadas</button>' +
-    '<button class="btn sec ancho" id="iDesc">Descargar respaldo (archivo)</button></div>';
+  h += '</div>';
   h += '<div class="pie centro">Form Collect · © Rafael Gutiérrez</div>';
   $('main').innerHTML = h;
   if ($('iNueva')) $('iNueva').onclick = function () {
-    if (borr && !confirm('Hay una encuesta sin terminar. Si inicia una nueva, se descartará. ¿Continuar?')) return;
+    if (borr && !confirm('Hay una entrevista sin terminar. Si inicia una nueva, se descartará. ¿Continuar?')) return;
     nuevaEncuesta();
   };
   if ($('iCont')) $('iCont').onclick = function () {
+    $('hMenu').classList.add('oculto'); cerrarMenu();
     S = borr;
     if (modoAudio() === 'toda') iniciarAudio('');
     recalcular(); mostrarPagina(S.pagina || 0, 1);
   };
   $('iEnv').onclick = function () { enviarPendientes(false); };
+  $('hMenu').classList.remove('oculto');
+}
+
+/* ======================= Menú ☰ (pantalla de inicio) ======================= */
+function cerrarMenu() { $('menu').classList.add('oculto'); $('menuFondo').classList.add('oculto'); }
+function abrirMenu() {
+  var h = '';
+  if (!EN_APPS_SCRIPT) {
+    h += '<div class="msec">Encuesta</div>' +
+         '<button id="mServ">Actualizar formulario</button>' +
+         '<button id="mOtra">Cambiar de encuesta</button>';
+  }
+  h += '<div class="msec">Copia en este teléfono</div><div class="mnota" id="mNCopias">…</div>' +
+       '<button id="mReenv" disabled>Reenviar entrevistas ya enviadas</button>' +
+       '<button id="mDesc">Descargar respaldo (archivo)</button>';
+  if (REQ_LOGIN) h += '<div class="msec">Sesión' + (SESION && SESION.nombre ? ': ' + esc(SESION.nombre) : '') + '</div>' +
+                      '<button id="mSalir" class="peligro">Cerrar sesión</button>';
+  $('menu').innerHTML = h;
+  $('menu').classList.remove('oculto'); $('menuFondo').classList.remove('oculto');
   copiasEncuesta().then(function (l) {
-    if (!$('iNCopias')) return;
-    $('iNCopias').textContent = l.length ? l.length + ' encuesta(s) enviada(s) en los últimos ' + DIAS_ENCUESTAS +
-      ' días (audios: últimos ' + DIAS_AUDIOS + ' días). Reenviar no duplica nada en el servidor.' : 'Todavía no hay encuestas enviadas desde este teléfono.';
-    $('iReenv').disabled = !l.length;
+    if (!$('mNCopias')) return;
+    $('mNCopias').textContent = l.length ? l.length + ' entrevista(s) enviada(s) en los últimos ' + DIAS_ENCUESTAS +
+      ' días (audios: ' + DIAS_AUDIOS + ' días). Reenviar no duplica nada.' : 'Todavía no hay entrevistas enviadas desde este teléfono.';
+    $('mReenv').disabled = !l.length;
   });
-  $('iReenv').onclick = function () {
-    if (confirm('¿Volver a enviar al servidor las encuestas guardadas en este teléfono? Las que ya llegaron no se duplican.')) reenviarCopias();
+  $('mReenv').onclick = function () {
+    cerrarMenu();
+    if (confirm('¿Volver a enviar al servidor las entrevistas guardadas en este teléfono? Las que ya llegaron no se duplican.')) reenviarCopias();
   };
-  $('iDesc').onclick = descargarRespaldo;
-  if ($('iServ')) $('iServ').onclick = function () { arrancar(); };
-  if ($('iOtra')) $('iOtra').onclick = function () {
-    if (S || LS.get(kBorr(), null)) { if (!confirm('La encuesta sin terminar queda guardada y podrá continuarla al volver. ¿Cambiar?')) return; }
+  $('mDesc').onclick = function () { cerrarMenu(); descargarRespaldo(); };
+  if ($('mServ')) $('mServ').onclick = function () { cerrarMenu(); arrancar(); };
+  if ($('mOtra')) $('mOtra').onclick = function () {
+    cerrarMenu();
+    if (LS.get(kBorr(), null) && !confirm('La entrevista sin terminar queda guardada y podrá continuarla al volver. ¿Cambiar?')) return;
     pantallaElegir();
   };
-  if ($('iSalir')) $('iSalir').onclick = function () {
-    if (pendientes().length && !confirm('Hay encuestas sin enviar en este equipo. Se conservarán, pero ¿desea cerrar sesión?')) return;
+  if ($('mSalir')) $('mSalir').onclick = function () {
+    cerrarMenu();
+    if (pendientes().length && !confirm('Hay entrevistas sin enviar en este equipo. Se conservarán, pero ¿desea cerrar sesión?')) return;
     LS.del(kSes()); SESION = null; pantallaLogin();
   };
 }
+$('hMenu').onclick = function () { if ($('menu').classList.contains('oculto')) abrirMenu(); else cerrarMenu(); };
+$('menuFondo').onclick = cerrarMenu;
 
 function nuevaEncuesta() {
+  $('hMenu').classList.add('oculto'); cerrarMenu();
   descartarAudio();                       // grabación de una encuesta abandonada
   var viejo = LS.get(kBorr(), null);
   if (viejo && viejo.uuid) IDB.borrarDe(viejo.uuid).catch(function () {});
@@ -900,7 +935,7 @@ function pantallaFinal() {
   $('nav').classList.remove('oculto');
   $('btnAnt').disabled = false;
   $('btnAnt').onclick = function () { mostrarPagina(PAGINAS.length - 1, -1); window.scrollTo(0, 0); };
-  $('btnSig').textContent = '✔ Guardar encuesta';
+  $('btnSig').textContent = '✔ Guardar entrevista';
   $('btnSig').onclick = finalizar;
   window.scrollTo(0, 0);
 }
@@ -928,9 +963,9 @@ function finalizar2() {
   LS.del(kBorr());
   S = null;
   $('nav').classList.add('oculto');
-  $('main').innerHTML = '<div class="card centro"><div class="exito">✔ Encuesta guardada</div>' +
+  $('main').innerHTML = '<div class="card centro"><div class="exito">✔ Entrevista guardada</div>' +
     '<p class="hint" id="fEstado">Enviando…</p>' +
-    '<button class="btn ancho" id="fNueva">Nueva encuesta</button>' +
+    '<button class="btn ancho" id="fNueva">Nueva entrevista</button>' +
     '<button class="btn sec ancho" id="fInicio">Ir al inicio</button></div>';
   $('fNueva').onclick = nuevaEncuesta;
   $('fInicio').onclick = pantallaInicio;
@@ -1038,7 +1073,7 @@ function iniciarAudio(clave) {
   }).catch(function (e) {
     if (AUDIO_PEDIDO === pedido) AUDIO_PEDIDO = null;
     if (S && S.uuid === pedido.uuid && !S.audioGrabo) { S.audioEstado = 'sin micrófono (' + (e.name || e.message || e) + ')'; guardarBorrador(); }
-    toast('No se pudo activar el micrófono: la encuesta sigue sin audio.', 4000);
+    toast('No se pudo activar el micrófono: la entrevista sigue sin audio.', 4000);
   });
 }
 
@@ -1209,7 +1244,7 @@ function reenviarCopias() {
       });
     }, Promise.resolve());
   }).then(function () {
-    toast('Reenvío terminado: ' + n + ' encuesta(s) y ' + na + ' audio(s). Las que ya estaban no se duplican.', 5000);
+    toast('Reenvío terminado: ' + n + ' entrevista(s) y ' + na + ' audio(s). Las que ya estaban no se duplican.', 5000);
   }).catch(function (e) {
     toast('Reenvío interrumpido (' + (e.message || e) + '). Se reenviaron ' + n + '.', 5000);
   });
