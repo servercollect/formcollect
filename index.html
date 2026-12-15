@@ -17,7 +17,9 @@
   header { background:var(--pri); color:#fff; padding:10px 52px 10px 14px; position:sticky; top:0; z-index:5; }
   header .t { font-weight:600; font-size:17px; }
   header .icono-usr { width:15px; height:15px; vertical-align:-2px; margin-right:5px; }
-  header .t .hlogo { width:24px; height:24px; vertical-align:middle; margin:-3px 8px 0 0; }
+  header .t { display:flex; align-items:flex-start; gap:8px; line-height:1.3; }
+  header:has(#hSalir:not(.oculto)) .t { margin-right:62px; }   /* el título no pasa por debajo de "Salir" */
+  header .t .hlogo { width:24px; height:24px; flex-shrink:0; }
   header .s { font-size:13px; opacity:.85; margin-top:2px; display:flex; justify-content:space-between; gap:8px; }
   .barra { height:4px; background:rgba(255,255,255,.25); margin-top:8px; border-radius:2px; overflow:hidden; }
   .barra div { height:100%; background:#fff; width:0; transition:width .2s; }
@@ -39,7 +41,20 @@
     width:100%; padding:11px 12px; font-size:16px; border:1px solid var(--borde); border-radius:8px; background:#fff; color:var(--txt); }
   textarea { min-height:90px; resize:vertical; }
   input:focus, textarea:focus, select:focus { outline:2px solid var(--pri); border-color:var(--pri); }
+  .pasos { padding-left:20px; line-height:1.5; margin:10px 0 14px; }
+  .pasos li { margin-bottom:6px; }
   .opc { display:flex; align-items:center; gap:10px; padding:10px 12px; border:1px solid var(--borde); border-radius:8px; margin-bottom:6px; cursor:pointer; user-select:none; }
+  /* Portátiles y pantallas anchas: más ancho y, con 6 o más opciones, dos columnas (1-4 | 5-8) para no tener que bajar */
+  @media (min-width:900px) {
+    main { max-width:960px; }
+    .ctl:has(> .opc:nth-of-type(6)) { column-count:2; column-gap:10px; }
+    .ctl:has(> .opc:nth-of-type(6)) > .opc { break-inside:avoid; }
+  }
+  /* Pantallas bajas (portátil con zoom): opciones más compactas */
+  @media (max-height:700px) {
+    .opc { padding:7px 12px; margin-bottom:5px; }
+    main { padding-top:10px; }
+  }
   .opc input { width:20px; height:20px; margin:0; accent-color:var(--pri); flex:none; }
   .opc.sel { border-color:var(--pri); background:#e8f3f7; }
   .err-msg { color:var(--err); font-size:14px; margin-top:6px; display:none; }
@@ -590,10 +605,11 @@ function ponerUsuario(nombre) {
   $('hUsuario').innerHTML = nombre ? '<svg class="icono-usr" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
     '<circle cx="12" cy="8" r="4.2"/><path d="M3.5 21c0-4.4 3.8-7.5 8.5-7.5s8.5 3.1 8.5 7.5z"/></svg>' + esc(nombre) : '';
 }
-/** Título de la app (pantallas sin encuesta): ícono + "Form Collect". */
-function tituloApp() {
-  $('hTitulo').innerHTML = '<img class="hlogo" src="' + LOGO + '" alt="">Form Collect';
-  document.title = 'Form Collect';
+/** Título de la cabecera con el logo: "Form Collect" o el nombre de la encuesta. */
+function tituloApp(texto) {
+  texto = texto || 'Form Collect';
+  $('hTitulo').innerHTML = '<img class="hlogo" src="' + LOGO + '" alt=""><span>' + esc(texto) + '</span>';
+  document.title = texto;
 }
 function guardia() {
   try {
@@ -638,7 +654,7 @@ function pantallaElegir() {
   var ses = LS.get(K_SES, null);
   ponerUsuario(ses && ses.nombre);
   var h = '<div class="card"><div class="grupo-tit">' + (ses ? 'Mis encuestas' : 'Elegir encuesta') + '</div>' +
-          (ses ? '<div class="hint">' + esc(ses.nombre || ses.usuario) + ' (' + esc(ses.usuario) + ') · toque la encuesta en la que va a trabajar</div>' : '') +
+          (ses ? '<div class="hint">' + esc(ses.nombre || ses.usuario) + ' (' + esc(ses.usuario) + ') · elija la encuesta en la que va a trabajar</div>' : '') +
           (AVISO_LISTA ? '<div class="err-msg" style="display:block">' + esc(AVISO_LISTA) + '</div>' : '') +
           '<div id="eLista"></div>' +
           (ses ? '<button class="btn sec ancho" id="eSalir" style="margin-top:12px">Cerrar sesión</button>'
@@ -718,8 +734,7 @@ function iniciarCon(r) {
   DEF = r.def; REQ_LOGIN = r.requiereLogin; AVISOS = r.avisos || []; ERRORES = r.errores || [];
   Q = DEF.preguntas;
   Q.forEach(function (q) { if (q.name) porNombre[q.name] = q; });
-  $('hTitulo').textContent = DEF.settings.form_title;
-  document.title = DEF.settings.form_title;
+  tituloApp(DEF.settings.form_title);
   // Revisar sintaxis de todas las expresiones
   Q.forEach(function (q) {
     ['relevant', 'constraint', 'calculation', 'choice_filter'].forEach(function (c) {
@@ -743,7 +758,7 @@ function iniciarCon(r) {
   limpiarCopias();
   enviarPendientes(true);
 }
-if (!$('hTitulo').textContent.trim() || $('hTitulo').textContent.trim() === 'Form Collect') tituloApp();
+tituloApp($('hTitulo').textContent.trim());
 setTimeout(arrancar, 0);     // al terminar de cargar todo el script
 
 /** Páginas: un grupo de primer nivel con appearance "field-list" es una sola página;
@@ -911,7 +926,7 @@ function ajustarBucles(desde, hacia, dir) {
       b.nombres.forEach(function (n) { delete S.valores[n]; });
       recalcular();
       var k = primeraVisible(b, b.primera, 1);
-      if (k >= 0) { e.dentro = true; toast(etiquetaBucle(b) + ': vuelta ' + (e.hist.length + 1), 1800); return k; }
+      if (k >= 0) { e.dentro = true; gpsOcultosDeVuelta(b); toast(etiquetaBucle(b) + ': vuelta ' + (e.hist.length + 1), 1800); return k; }
     }
     e.dentro = false;
     return hacia;
@@ -934,9 +949,30 @@ function ajustarBucles(desde, hacia, dir) {
     var e2 = estadoBucle(bh);
     // desde después del bucle (atrás o desde la revisión): la última vuelta vuelve a ser la actual
     if (desde > bh.ultima && !e2.dentro && e2.hist.length) e2.hist.pop();
+    var primeraVez = !e2.dentro && desde < bh.primera;
     e2.dentro = true;
+    if (primeraVez) gpsOcultosDeVuelta(bh);
   }
   return hacia;
+}
+/** Bucle al que pertenece una pregunta (por nombre), o null. */
+function bucleDePregunta(n) {
+  for (var k in BUCLES) if (BUCLES[k].nombres.indexOf(n) >= 0) return BUCLES[k];
+  return null;
+}
+/** GPS ocultos del bucle: se toman al empezar cada vuelta (intento), no al iniciar la entrevista. */
+function gpsOcultosDeVuelta(b) {
+  var uuid = S.uuid, vuelta = estadoBucle(b).hist.length;
+  b.nombres.forEach(function (n) {
+    var q = porNombre[n];
+    if (!q || !esOculta(q) || (S.valores[n] != null && S.valores[n] !== '')) return;
+    capturarGPS(function (p) {
+      // solo si sigue siendo la misma entrevista y la misma vuelta
+      if (S && S.uuid === uuid && estadoBucle(b).hist.length === vuelta && estadoBucle(b).dentro) {
+        S.valores[n] = [p.lat, p.lon, p.alt || 0, p.acc].join(' '); guardarBorrador();
+      }
+    }, function () {});
+  });
 }
 function etiquetaBucle(b) { return b.q.label ? String(b.q.label).replace(/\*\*/g, '') : b.q.name; }
 /** Vueltas para guardar: las terminadas y, si quedó a medias, la actual. */
@@ -975,7 +1011,6 @@ function pantallaLogin() {
   $('hEstado').textContent = ''; $('hUsuario').textContent = '';
   $('main').innerHTML =
     '<div class="card"><div class="grupo-tit">Iniciar sesión</div>' +
-    '<div class="hint">Ingrese una sola vez en este teléfono; luego verá sus encuestas asignadas.</div>' +
     '<div class="lbl">Usuario</div><input type="text" id="lUsr" autocomplete="username" autocapitalize="none"><br><br>' +
     '<div class="lbl">Clave</div><div class="clave"><input type="password" id="lClave" autocomplete="current-password">' +
     '<button type="button" id="lVer" class="ojo" aria-label="Mostrar clave" title="Mostrar clave">' + ICONO_OJO + '</button></div><br>' +
@@ -1012,7 +1047,7 @@ function pantallaLogin() {
 
 function pantallaInicio() {
   S = null; PANT = 'inicio';
-  if (DEF) { $('hTitulo').textContent = DEF.settings.form_title; document.title = DEF.settings.form_title; }
+  if (DEF) tituloApp(DEF.settings.form_title);
   guardia();
   reportarEstado();
   $('nav').classList.add('oculto'); $('hSalir').classList.add('oculto');
@@ -1054,9 +1089,78 @@ function fechaCorta(t) {
   return m ? m[2] + '/' + m[1] + ' a las ' + m[3] : String(t || '');
 }
 
+/* ======================= Permisos obligatorios (GPS y micrófono) =======================
+   Antes de empezar o continuar una entrevista se piden los dos permisos. Si falta alguno, no se
+   puede entrevistar: se muestra qué falta y cómo activarlo. Se verifica una vez por sesión de la app. */
+var PERMISOS_OK = false;
+function permisoGPS() {
+  return new Promise(function (res) {
+    if (!navigator.geolocation) { res('Este navegador no permite obtener la ubicación.'); return; }
+    navigator.geolocation.getCurrentPosition(function () { res(''); }, function (e) {
+      if (e.code === 1) res('Permiso de ubicación denegado.');
+      else if (e.code === 2) res('No se pudo obtener la ubicación: active la ubicación (GPS) del teléfono.');
+      else res('');                       // tardó demasiado (poca señal): el permiso está dado, se deja seguir
+    }, { enableHighAccuracy: false, timeout: 20000, maximumAge: 600000 });
+  });
+}
+function permisoMicrofono() {
+  return new Promise(function (res) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+      res(EN_APPS_SCRIPT ? 'Esta versión (dentro de Apps Script) no permite usar el micrófono. Use la app Form Collect (enlace de GitHub).'
+                         : 'Este navegador no permite grabar audio.');
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (st) {
+      st.getTracks().forEach(function (t) { t.stop(); }); res('');
+    }).catch(function (e) {
+      var n = (e && e.name) || '';
+      if (n === 'NotAllowedError' || n === 'SecurityError' || n === 'PermissionDeniedError')
+        res(EN_APPS_SCRIPT ? 'Esta versión (dentro de Apps Script) no permite usar el micrófono. Use la app Form Collect (enlace de GitHub).'
+                           : 'Permiso de micrófono denegado.');
+      else if (n === 'NotFoundError' || n === 'DevicesNotFoundError') res('El teléfono no tiene un micrófono disponible.');
+      else if (n === 'NotReadableError' || n === 'TrackStartError') res('El micrófono está en uso por otra aplicación. Ciérrela y reintente.');
+      else res('No se pudo activar el micrófono (' + (n || e) + ').');
+    });
+  });
+}
+/** Verifica GPS y micrófono; si están, sigue con "siguiente()"; si no, muestra la pantalla de permisos. */
+function pedirPermisos(siguiente) {
+  if (PERMISOS_OK) { siguiente(); return; }
+  $('hMenu').classList.add('oculto'); cerrarMenu();
+  $('main').innerHTML = '<div class="card centro">📍🎙 Verificando permisos de ubicación y micrófono…<br>' +
+    '<span class="hint">Si el navegador pregunta, toque <b>Permitir</b>.</span></div>';
+  var faltan = [];
+  permisoGPS().then(function (m) { if (m) faltan.push(m); return permisoMicrofono(); })
+    .then(function (m) {
+      if (m) faltan.push(m);
+      if (!faltan.length) { PERMISOS_OK = true; siguiente(); }
+      else pantallaPermisos(faltan, siguiente);
+    });
+}
+function pantallaPermisos(faltan, siguiente) {
+  PANT = 'permisos'; guardia();
+  var ios = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+  var pasos = ios
+    ? '<ol class="pasos"><li>Abra <b>Ajustes › Safari</b> y en <b>Ubicación</b> y <b>Micrófono</b> elija <b>Preguntar</b> o <b>Permitir</b>.</li>' +
+      '<li>Revise también <b>Ajustes › Privacidad y seguridad › Localización</b>: que esté activada y que <b>Sitios web de Safari</b> diga <b>Al usar la app</b>.</li>' +
+      '<li>Vuelva aquí y toque <b>Reintentar</b>; cuando pregunte, toque <b>Permitir</b>.</li></ol>'
+    : '<ol class="pasos"><li>Encienda la <b>Ubicación</b> del teléfono (panel de arriba).</li>' +
+      '<li>En Chrome: toque el candado o el ícono ⓘ junto a la dirección › <b>Permisos</b> y active <b>Ubicación</b> y <b>Micrófono</b>.<br>' +
+      '<span class="hint">Si usa la app instalada: Chrome › ⋮ › Configuración › Configuración de sitios › Ubicación / Micrófono › permita este sitio.</span></li>' +
+      '<li>Vuelva aquí y toque <b>Reintentar</b>.</li></ol>';
+  $('main').innerHTML = '<div class="card"><div class="grupo-tit">⚠️ Faltan permisos</div>' +
+    '<p>Para hacer entrevistas son obligatorios la <b>ubicación (GPS)</b> y el <b>micrófono</b>.</p>' +
+    '<div class="err-msg" style="display:block">' + faltan.map(esc).join('<br>') + '</div>' + pasos +
+    '<button class="btn ancho" id="pReint">Reintentar</button>' +
+    '<button class="btn sec ancho" id="pVolver">Volver</button></div>';
+  $('pReint').onclick = function () { pedirPermisos(siguiente); };
+  $('pVolver').onclick = function () { pantallaInicio(); };
+}
+
 function continuarEntrevista(uuid) {
   var b = enPausa()[uuid];
   if (!b) return;
+  if (!PERMISOS_OK) { pedirPermisos(function () { continuarEntrevista(uuid); }); return; }
   $('hMenu').classList.add('oculto'); cerrarMenu();
   S = b; S.tMarca = null; S.tOculto = null;
   aplicarRotacion(); PANT = 'entrevista'; guardia();
@@ -1284,6 +1388,7 @@ $('hMenu').onclick = function () { if ($('menu').classList.contains('oculto')) a
 $('menuFondo').onclick = cerrarMenu;
 
 function nuevaEncuesta() {
+  if (!PERMISOS_OK) { pedirPermisos(nuevaEncuesta); return; }
   $('hMenu').classList.add('oculto'); cerrarMenu();
   descartarAudio();
   S = { uuid: nuevoUuid(), inicio: fechaHora(new Date()), inicioMs: Date.now(), valores: {}, pagina: 0, meta: {} };
@@ -1297,7 +1402,7 @@ function nuevaEncuesta() {
   });
   if (DEF.settings.gps_automatico) capturarGPS(function (p) { if (S) { S.meta = p; guardarBorrador(); } }, function () {});
   var uuidGps = S.uuid;
-  Q.filter(esOculta).forEach(function (q) {
+  Q.filter(function (q) { return esOculta(q) && !bucleDePregunta(q.name); }).forEach(function (q) {
     capturarGPS(function (p) {
       if (S && S.uuid === uuidGps) { S.valores[q.name] = [p.lat, p.lon, p.alt || 0, p.acc].join(' '); guardarBorrador(); }
     }, function () {});
@@ -1305,6 +1410,10 @@ function nuevaEncuesta() {
   if (modoAudio() === 'toda') iniciarAudio('');
   recalcular();
   guardarBorrador();
+  // Si el cuestionario empieza con un bucle, la primera vuelta empieza aquí (GPS oculto del intento)
+  for (var k0 = 0; k0 < PAGINAS.length && !paginaVisible(k0); k0++) {}
+  var b0 = bucleDe(k0);
+  if (b0) { estadoBucle(b0).dentro = true; gpsOcultosDeVuelta(b0); }
   mostrarPagina(0, 1);
 }
 
