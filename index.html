@@ -165,6 +165,7 @@ var XP = (function () {
         t.push({ k: 'str', v: s.slice(i + 1, k) }); i = k + 1; continue;
       }
       if ((m = resto.match(/^(\d+\.?\d*|\.\d+)/))) { t.push({ k: 'num', v: parseFloat(m[1]) }); i += m[1].length; continue; }
+      if (c === '.' && s[i + 1] === '.') { t.push({ k: 'padre' }); i += 2; continue; }   // position(..)
       if (c === '.') { t.push({ k: 'dot' }); i++; continue; }
       if ((m = resto.match(/^(!=|<=|>=|=|<|>|\+|-|\*|\(|\)|,)/))) { t.push({ k: 'op', v: m[1] }); i += m[1].length; continue; }
       if ((m = resto.match(/^[A-Za-z_][A-Za-z0-9_:\-.]*/))) {
@@ -203,6 +204,7 @@ var XP = (function () {
       if (tk.k === 'num' || tk.k === 'str') return { k: 'lit', v: tk.v };
       if (tk.k === 'var') return { k: 'var', v: tk.v };
       if (tk.k === 'dot') return { k: 'dot' };
+      if (tk.k === 'padre') return { k: 'padre' };
       if (tk.k === 'op' && tk.v === '(') { var e = o(); esperar(')'); return e; }
       if (tk.k === 'id') {
         if (ver('(')) {
@@ -305,6 +307,14 @@ var XP = (function () {
     'string': function (a) { return aTxt(a); },
     'round': function (a, d) { var f = Math.pow(10, d === undefined ? 0 : aNum(d)); return Math.round(aNum(a) * f) / f; },
     'abs': function (a) { return Math.abs(aNum(a)); },
+    // position(..): número de la vuelta del bucle (1, 2, 3…), como el IterationIndex de SurveyToGo
+    'position': function (a) { return aNum(a); },
+    // jr:choice-name(valor, '${PREGUNTA}'): texto de la opción elegida
+    'choice-name': function (v, campo) {
+      var n = aTxt(campo).replace(/^\s*\$\{\s*|\s*\}\s*$/g, '');
+      var q = typeof porNombre !== 'undefined' ? porNombre[n] : null;
+      return q ? etiquetaOpcion(q, aTxt(v)) : aTxt(v);
+    },
     // fracción del día de una hora "HH:MM[:SS]" (o de la hora de una fecha-hora): 12:00 → 0.5
     'decimal-time': function (a) {
       var m = /(\d{1,2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?/.exec(aTxt(a));
@@ -329,6 +339,7 @@ var XP = (function () {
       case 'lit': return n.v;
       case 'var': return ctx.get(n.v);
       case 'dot': return ctx.dot == null ? '' : ctx.dot;
+      case 'padre': return ctx.pos == null ? 1 : ctx.pos;          // .. = la vuelta actual del bucle
       case 'col': return ctx.fila ? (ctx.fila[n.v] == null ? '' : ctx.fila[n.v]) : '';
       case 'neg': return -aNum(ev(n.a, ctx));
       case 'fn':
@@ -452,23 +463,21 @@ function toast(m, ms) { var t = $('toast'); t.textContent = m; t.style.display =
    - Versión web (GitHub Pages): POST a la URL /exec de la app web de Apps Script. */
 var EN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
 var API = '', CODIGO = '';
-var VERSION_WEB = '0.5.1 · 17/12/2026 19:30';   // se muestra al pie de la lista de encuestas
+var VERSION_WEB = '0.5.3 · 17/12/2026 20:30';   // se muestra al pie de la lista de encuestas
 (function () {
   function lsGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
   if (EN_APPS_SCRIPT) {
-    CODIGO = '';      // viene limpio desde doGet (solo letras, números, _ y -)
+    CODIGO = '';      // se empieza siempre en la lista de encuestas (no se usa ?p= del enlace)
   } else {
     var qs = new URLSearchParams(location.search);
     // Servidor: config.js (FC_API) · ?api= para pruebas · o el último guardado en el teléfono
     var dada = qs.get('api') || '';
     if (dada) lsSet('fc_api', dada);
     API = dada || window.FC_API || lsGet('fc_api');
-    // Al abrir la app se muestra siempre la lista de encuestas asignadas. ?p=CODIGO solo vale en un enlace
-    // abierto en el navegador (no en la app instalada) y se quita de la dirección para que al volver a abrir
-    // (o al instalarla desde ahí) no entre directo a esa encuesta.
-    var instalada = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
-    CODIGO = instalada ? '' : (qs.get('p') || '');
+    // Al abrir la app se muestra siempre la lista de encuestas asignadas: un ?p=CODIGO en el enlace (o en el
+    // acceso guardado en el teléfono) no abre esa encuesta, y se quita de la dirección.
+    CODIGO = '';
     if (qs.get('p') && history.replaceState) {
       qs.delete('p');
       history.replaceState(null, '', location.pathname + (qs.toString() ? '?' + qs.toString() : ''));
@@ -521,7 +530,9 @@ function esSi(s) { s = String(s || '').trim().toLowerCase(); return s === 'yes' 
 
 /* ======================= Expresiones ======================= */
 function valor(n) { return REL[n] === false ? '' : (S && S.valores[n] != null ? S.valores[n] : ''); }
-function ctx(dot, fila) { return { get: valor, dot: dot, fila: fila }; }
+function ctx(dot, fila, pos) { return { get: valor, dot: dot, fila: fila, pos: pos }; }
+/** Vuelta actual (1, 2, 3…) del bucle donde está la pregunta, para position(..). */
+function vueltaDe(n) { var b = S && n ? bucleDePregunta(n) : null; return b ? estadoBucle(b).hist.length + 1 : 1; }
 function evalSeguro(expr, c, porDefecto, donde) {
   if (!expr) return porDefecto;
   try { return XP.evaluar(expr, c); }
@@ -553,12 +564,12 @@ function recalcular() {
   Q.forEach(function (q) {
     var padre = pila[pila.length - 1];
     if (q.type === 'end_group' || q.type === 'end_repeat') { if (pila.length > 1) pila.pop(); return; }
-    var rel = padre && evalBool(q.relevant, ctx(), true, q.name + '.relevant');
+    var rel = padre && evalBool(q.relevant, ctx(undefined, undefined, vueltaDe(q.name)), true, q.name + '.relevant');
     REL[q.name] = rel;
     if (q.type === 'begin_group' || q.type === 'begin_repeat') { pila.push(rel); return; }
     if (q.type === 'calculate' && rel) {
       if (esCapturaAlPasar(q) && !(S.alcanzado || {})[q.name]) return;   // hora/fecha oculta: aún no se llega
-      var r = evalSeguro(q.calculation, ctx(S.valores[q.name]), '', q.name + '.calculation');   // "." = valor actual (para once())
+      var r = evalSeguro(q.calculation, ctx(S.valores[q.name], undefined, vueltaDe(q.name)), '', q.name + '.calculation');   // "." = valor actual (para once())
       S.valores[q.name] = XP.aTxt(r);
     }
   });
