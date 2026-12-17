@@ -463,7 +463,14 @@ function toast(m, ms) { var t = $('toast'); t.textContent = m; t.style.display =
    - Versión web (GitHub Pages): POST a la URL /exec de la app web de Apps Script. */
 var EN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
 var API = '', CODIGO = '';
-var VERSION_WEB = '0.5.6 · 17/12/2026 22:00';   // se muestra al pie de la lista de encuestas
+var VERSION_WEB = '0.5.8 · 17/12/2026 23:00';
+// Estados como en SurveyToGo. La app pone: Requiere Aprobación (terminada), Incompleta, Incidencias / Sin Entrevista
+// y No válida (TIPOREG 3, 4, 5 o 6). En la oficina se cambian en la hoja a Aprobada, Inicialmente Aprobada o Cancelada.
+var ESTADO_REQUIERE = 'Requiere Aprobación', ESTADO_INCOMPLETA = 'Incompleta', ESTADO_NO_VALIDA = 'No válida';
+var ESTADO_INCIDENCIAS = 'Incidencias / Sin Entrevista';   // registro solo con intentos (no llegó a las preguntas)
+var TIPOREG_NO_VALIDA = ['3', '4', '5', '6'];   // abandonada, prueba, capacitación, otro
+function esIncompleta(e) { return /^incompleta$/i.test(String(e || '')); }
+function esNoValida(e) { return /^no v[aá]lida$/i.test(String(e || '')); }   // se muestra al pie de la lista de encuestas
 (function () {
   function lsGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
@@ -1324,13 +1331,15 @@ function logCompleto() {
 
 /** Cuenta por día (misma tabla de "Mis entrevistas"). Pausas por día de inicio; audios por día de su entrevista. */
 function contarPorDia(log, audios) {
-  var t = { comp: 0, inc: 0, desc: 0, pend: 0, pausa: 0, aud: 0 }, dias = {};
-  function dia(d) { return dias[d] = dias[d] || { comp: 0, inc: 0, desc: 0, pend: 0, pausa: 0, aud: 0 }; }
+  var t = { comp: 0, inc: 0, desc: 0, pend: 0, pausa: 0, aud: 0, sin: 0, nv: 0 }, dias = {};
+  function dia(d) { return dias[d] = dias[d] || { comp: 0, inc: 0, desc: 0, pend: 0, pausa: 0, aud: 0, sin: 0, nv: 0 }; }
   Object.keys(log).forEach(function (u) {
     var e = log[u], f = dia(e.dia || '?');
     if (e.estado === 'descartada') { f.desc++; t.desc++; }
     else if (!e.subida) { f.pend++; t.pend++; }
-    else if (e.estado === 'incompleta') { f.inc++; t.inc++; }
+    else if (esIncompleta(e.estado)) { f.inc++; t.inc++; }
+    else if (e.estado === ESTADO_INCIDENCIAS) { f.sin++; t.sin++; }
+    else if (esNoValida(e.estado)) { f.nv++; t.nv++; }
     else { f.comp++; t.comp++; }
   });
   var pausas = enPausa();
@@ -1358,7 +1367,7 @@ function reportarEstado(ya) {
       return IDB.todos().catch(function () { return []; }).then(function (l) {
         var aud = (l || []).filter(function (a) { return a.form === CODIGO; }).concat(AUDIO_DIRECTO);
         var c = contarPorDia(log, aud);
-        var dias = Object.keys(c.dias).sort().map(function (d) { var f = c.dias[d]; return [d, f.comp, f.inc, f.desc, f.pend, f.pausa, f.aud]; });
+        var dias = Object.keys(c.dias).sort().map(function (d) { var f = c.dias[d]; return [d, f.comp, f.inc, f.desc, f.pend, f.pausa, f.aud, f.sin, f.nv]; });
         var firma = JSON.stringify(dias), k = 'fc_rep_' + CODIGO + '_' + usuario, prev = LS.get(k, null);
         // Si no cambió nada, se reporta como máximo cada 30 minutos (para que se vea "Último reporte")
         if (!ya && prev && prev.firma === firma && Date.now() - prev.ms < 30 * 60000) return;
@@ -1385,7 +1394,7 @@ function dibujarMisEntrevistas(log) {
   var hoy = XP.hoy();
   var filas = Object.keys(dias).sort().reverse().map(function (d) {
     var f = dias[d], etiqueta = d === hoy ? 'Hoy ' + d.slice(8, 10) + '/' + d.slice(5, 7) : d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(2, 4);
-    return '<tr' + (d === hoy ? ' class="hoy"' : '') + '><td>' + etiqueta + '</td><td>' + f.comp + '</td><td>' + f.inc + '</td><td>' + f.desc +
+    return '<tr' + (d === hoy ? ' class="hoy"' : '') + '><td>' + etiqueta + '</td><td>' + f.comp + '</td><td>' + f.inc + '</td><td>' + f.sin + '</td><td>' + f.desc +
       '</td><td' + (f.pend ? ' class="pend"' : '') + '>' + f.pend + '</td><td>' + f.pausa + '</td></tr>';
   }).join('');
   var h = '<button class="btn sec" id="mVolver" style="margin-bottom:10px">‹ Volver</button>' +
@@ -1393,22 +1402,24 @@ function dibujarMisEntrevistas(log) {
     '<div class="hint">Encuesta ' + esc(CODIGO) + (SESION && SESION.usuario ? ' · ' + esc(SESION.nombre || '') + ' (' + esc(SESION.usuario) + ')' : '') +
     ' · dispositivo ' + esc(codigoDispositivo()) + '</div>' +
     '<div class="mgrid">' +
-      tarjeta('Subidas completas', t.comp, 'var(--ok)') + tarjeta('Subidas incompletas', t.inc, '#b26a00') +
-      tarjeta('Pendientes por subir', t.pend, 'var(--txt)') + tarjeta('Audios por subir', AUD_PEND, 'var(--txt)') +
+      tarjeta('Subidas completas (requieren aprobación)', t.comp, 'var(--ok)') + tarjeta('Subidas incompletas', t.inc, '#b26a00') +
+      tarjeta('Incidencias / Sin entrevista', t.sin, 'var(--suave)') + tarjeta('No válidas', t.nv, 'var(--err)') +
+      tarjeta('Pendientes por subir', t.pend, 'var(--txt)') +
+      tarjeta('Audios por subir', AUD_PEND, 'var(--txt)') +
       tarjeta('En pausa', pausa, 'var(--pri)') + tarjeta('Descartadas', t.desc, 'var(--err)') +
     '</div></div>' +
     '<div class="card"><div class="lbl">Recibidas en el servidor</div>' +
     '<div id="mSrv" class="hint">Consultando…</div></div>' +
     '<div class="card"><div class="lbl">Detalle por día</div>' +
-    (filas ? '<table class="tdias"><tr class="cab"><td>Día</td><td>Compl.</td><td>Incom.</td><td>Desc.</td><td>Pend.</td><td>Pausa</td></tr>' + filas +
-      '<tr class="tot"><td>Total</td><td>' + t.comp + '</td><td>' + t.inc + '</td><td>' + t.desc + '</td><td>' + t.pend + '</td><td>' + t.pausa + '</td></tr></table>'
+    (filas ? '<table class="tdias"><tr class="cab"><td>Día</td><td>Compl.</td><td>Incom.</td><td>Incid.</td><td>Desc.</td><td>Pend.</td><td>Pausa</td></tr>' + filas +
+      '<tr class="tot"><td>Total</td><td>' + t.comp + '</td><td>' + t.inc + '</td><td>' + t.sin + '</td><td>' + t.desc + '</td><td>' + t.pend + '</td><td>' + t.pausa + '</td></tr></table>'
       : '<div class="hint">Todavía no hay entrevistas en este teléfono.</div>') +
     '</div><div class="pie centro">Cuenta las entrevistas hechas en este teléfono · ' + fechaHora(new Date()).slice(11, 16) +
     '<br><span id="mRep">' + esc(LS.get('fc_repest_' + CODIGO, '')) + '</span></div>';
   $('main').innerHTML = h;
   $('mVolver').onclick = pantallaInicio;
   window.scrollTo(0, 0);
-  consultarServidor(t.comp + t.inc);
+  consultarServidor(t.comp + t.inc + t.sin + t.nv);
 }
 
 /** Cifra oficial: entrevistas de este encuestador que llegaron a la hoja de datos. */
@@ -1418,7 +1429,11 @@ function consultarServidor(subidasTelefono) {
     if (!$('mSrv')) return;
     if (!r) { $('mSrv').textContent = 'Sin conexión: se mostrará cuando haya señal.'; return; }
     $('mSrv').innerHTML =
-      '<div class="srvnum"><b>' + r.total + '</b> entrevista(s): ' + r.completas + ' completa(s), ' + r.incompletas + ' incompleta(s)</div>' +
+      '<div class="srvnum"><b>' + r.total + '</b> entrevista(s): ' + r.completas + ' completa(s), ' + r.incompletas + ' incompleta(s)' +
+        (r.sinEntrevista ? ', ' + r.sinEntrevista + ' sin entrevista (incidencias)' : '') +
+        (r.noValidas ? ', ' + r.noValidas + ' no válida(s)' : '') + '</div>' +
+      (r.aprobadas || r.porAprobar ? '<div>Revisión de oficina: ' + (r.aprobadas || 0) + ' aprobada(s), ' + (r.porAprobar || 0) + ' por aprobar' +
+        (r.canceladas ? ', ' + r.canceladas + ' cancelada(s)' : '') + '</div>' : '') +
       (r.ultima ? '<div>Última recibida: ' + esc(fechaCorta(r.ultima)) + '</div>' : '') +
       '<div>' + (sinSenal ? 'Sin conexión · dato del ' : 'Actualizado ') + esc(cuando) + '</div>';
   }
@@ -1528,7 +1543,7 @@ function mostrarPagina(i, dir) {
   }
   if (i >= PAGINAS.length) { pantallaFinal(); return; }
   marcarAlcanzadas(Math.min.apply(null, PAGINAS[i].items)); recalcular();
-  S.pagina = i; marcarTiempo(i); guardarBorrador();
+  S.pagina = i; marcarTiempo(i); anotarLlegada(i); guardarBorrador();
   var p = PAGINAS[i];
   var h = '';
   if (p.grupo && (p.grupo.label || !p.suelta)) h += '<div class="grupo-tit' + (p.suelta ? ' chico' : '') + '">' + interpolar(p.grupo.label || p.grupo.name) + '</div>';
@@ -1559,7 +1574,7 @@ function pantallaLimiteBucle(b, desde) {
   $('main').innerHTML = '<div class="card centro"><div class="grupo-tit">⚠️ Se llegó al límite de ' + n + ' ' +
     esc(etiquetaBucle(b).toLowerCase()) + (n === 1 ? '' : 's') + '</div>' +
     '<p>No se cumplió la condición para seguir con la entrevista.</p>' +
-    '<p class="hint">Se guardará el registro con los ' + n + ' intentos (como incompleto) y debe iniciar uno nuevo. ' +
+    '<p class="hint">Se guardará el registro con los ' + n + ' intentos como <b>' + ESTADO_INCIDENCIAS + '</b> y debe iniciar uno nuevo. ' +
     'Si se equivocó en el último intento, toque <b>Anterior</b> para corregirlo.</p></div>';
   $('nav').classList.remove('oculto');
   $('btnAnt').disabled = false; $('btnAnt').textContent = '‹ Anterior';
@@ -1574,7 +1589,7 @@ function pantallaLimiteBucle(b, desde) {
   $('btnSig').disabled = false; $('btnSig').textContent = '✔ Guardar registro';
   $('btnSig').onclick = function () {
     S.nota = (S.nota ? S.nota + ' · ' : '') + 'Límite de ' + n + ' intentos sin lograr la entrevista';
-    finalizar('incompleta');
+    finalizar(ESTADO_INCIDENCIAS);
   };
   cabecera(Math.round(100 * desde / PAGINAS.length));
   window.scrollTo(0, 0);
@@ -2003,8 +2018,20 @@ function pantallaFinal() {
   window.scrollTo(0, 0);
 }
 
+/** ¿La entrevista ya llegó a las preguntas? (pasó el bucle de intentos, si el cuestionario lo tiene) */
+function primerBucle() { var b = null; Object.keys(BUCLES).forEach(function (k) { if (!b || BUCLES[k].primera < b.primera) b = BUCLES[k]; }); return b; }
+function anotarLlegada(i) { var b = primerBucle(); if (S && (!b || i > b.ultima)) S.llegoPreguntas = true; }
+
 function finalizar(estado) {
   estado = typeof estado === 'string' ? estado : 'completa';
+  if (estado === 'completa') estado = ESTADO_REQUIERE;                 // terminada: la revisa la oficina
+  if (estado === 'incompleta') {
+    // Incompleta es cuando ya estuvo en las preguntas; si solo hubo intentos, es Incidencias / Sin Entrevista
+    estado = S && primerBucle() && !S.llegoPreguntas ? ESTADO_INCIDENCIAS : ESTADO_INCOMPLETA;
+  }
+  // TIPOREG (al final de la entrevista): 3 abandonada, 4 prueba, 5 capacitación, 6 otro → No válida
+  if (S && porNombre.TIPOREG && estado !== ESTADO_INCIDENCIAS &&
+      TIPOREG_NO_VALIDA.indexOf(String(S.valores.TIPOREG == null ? '' : S.valores.TIPOREG).trim()) >= 0) estado = ESTADO_NO_VALIDA;
   $('btnSig').disabled = true;
   AUDIO_PEDIDO = null;
   detenerAudio().then(guardarAudioLocal).then(function () { $('btnSig').disabled = false; finalizar2(estado); });
@@ -2032,7 +2059,8 @@ function finalizar2(estado) {
   quitarDePausa(S.uuid);
   S = null; PANT = 'fin'; guardia();
   $('nav').classList.add('oculto'); $('hSalir').classList.add('oculto');
-  $('main').innerHTML = '<div class="card centro"><div class="exito">✔ Entrevista ' + (estado === 'incompleta' ? 'guardada como incompleta' : 'guardada') + '</div>' +
+  $('main').innerHTML = '<div class="card centro"><div class="exito">' + (estado === ESTADO_INCIDENCIAS ? '✔ Registro guardado' : '✔ Entrevista guardada') +
+      '</div><p class="hint">Estado: <b>' + esc(estado) + '</b></p>' +
     '<p class="hint" id="fEstado">Enviando…</p>' +
     '<button class="btn ancho" id="fNueva">Nueva entrevista</button>' +
     '<button class="btn sec ancho" id="fInicio">Ir al inicio</button></div>';
