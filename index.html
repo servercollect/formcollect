@@ -452,6 +452,7 @@ function toast(m, ms) { var t = $('toast'); t.textContent = m; t.style.display =
    - Versión web (GitHub Pages): POST a la URL /exec de la app web de Apps Script. */
 var EN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
 var API = '', CODIGO = '';
+var VERSION_WEB = '0.5.1 · 17/12/2026 19:30';   // se muestra al pie de la lista de encuestas
 (function () {
   function lsGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
@@ -688,7 +689,8 @@ function pantallaElegir() {
           (AVISO_LISTA ? '<div class="err-msg" style="display:block">' + esc(AVISO_LISTA) + '</div>' : '') +
           '<div id="eLista"></div>' +
           (ses ? '<button class="btn sec ancho" id="eSalir" style="margin-top:12px">Cerrar sesión</button>'
-               : '<button class="btn ancho" id="eIngresar" style="margin-top:12px">Iniciar sesión</button>') + '</div>';
+               : '<button class="btn ancho" id="eIngresar" style="margin-top:12px">Iniciar sesión</button>') +
+          '<div class="hint centro" style="margin:10px 0 0;font-size:12px">Versión ' + VERSION_WEB + '</div></div>';
   $('main').innerHTML = h; AVISO_LISTA = '';
   pintarListaEncuestas(ses);
   if ($('eIngresar')) $('eIngresar').onclick = function () { pantallaLogin(); };

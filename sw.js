@@ -1,6 +1,6 @@
 /* Form Collect – service worker: guarda la app en el teléfono para abrirla sin señal.
    La página se busca primero en internet (así llegan las actualizaciones) y, si no hay señal, se usa la copia guardada. */
-const CACHE = 'formcollect-202612171900';
+const CACHE = 'formcollect-202612171930';
 const ARCHIVOS = ['./', './index.html', './config.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -17,7 +17,8 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;   // la API de Apps Script no se toca
   e.respondWith(
-    fetch(req).then(res => {
+    // HTML y JS: siempre se revisa la versión publicada (sin la copia del navegador de hasta 10 minutos)
+    fetch(req, { cache: 'no-cache' }).then(res => {
       if (res.ok) { const copia = res.clone(); caches.open(CACHE).then(c => c.put(req, copia)); }
       return res;
     }).catch(() => caches.match(req, { ignoreSearch: true })
