@@ -463,7 +463,7 @@ function toast(m, ms) { var t = $('toast'); t.textContent = m; t.style.display =
    - Versión web (GitHub Pages): POST a la URL /exec de la app web de Apps Script. */
 var EN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
 var API = '', CODIGO = '';
-var VERSION_WEB = '0.5.3 · 17/12/2026 20:30';   // se muestra al pie de la lista de encuestas
+var VERSION_WEB = '0.5.4 · 17/12/2026 21:00';   // se muestra al pie de la lista de encuestas
 (function () {
   function lsGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
@@ -1170,18 +1170,57 @@ function permisoMicrofono() {
     });
   });
 }
-/** Verifica GPS y micrófono; si están, sigue con "siguiente()"; si no, muestra la pantalla de permisos. */
+/** Estado de un permiso sin preguntar: 'granted' | 'denied' | 'prompt' (o '' si el navegador no lo dice). */
+function estadoPermiso(nombre) {
+  try {
+    if (!navigator.permissions || !navigator.permissions.query) return Promise.resolve('');
+    return navigator.permissions.query({ name: nombre }).then(function (r) { return r.state || ''; }, function () { return ''; });
+  } catch (e) { return Promise.resolve(''); }
+}
+function estadosPermisos() {
+  return Promise.all([estadoPermiso('geolocation'), estadoPermiso('microphone')])
+    .then(function (r) { return { gps: r[0], mic: r[1] }; });
+}
+/** Verifica GPS y micrófono; si están, sigue con "siguiente()".
+ *  Si aún se pueden pedir, primero explica y pide con un botón (así es difícil tocar "No" por error);
+ *  si el navegador los bloqueó, muestra cómo desbloquearlos. */
 function pedirPermisos(siguiente) {
   if (PERMISOS_OK) { siguiente(); return; }
   $('hMenu').classList.add('oculto'); cerrarMenu();
+  estadosPermisos().then(function (st) {
+    if (st.gps === 'granted' && (st.mic === 'granted' || EN_APPS_SCRIPT)) { solicitarPermisos(siguiente); return; }
+    if (st.gps === 'denied' || st.mic === 'denied') { solicitarPermisos(siguiente); return; }   // confirma y muestra cómo desbloquear
+    pantallaAntesDePermisos(siguiente, '');
+  });
+}
+/** Pantalla previa: explica y pide los permisos al tocar el botón. */
+function pantallaAntesDePermisos(siguiente, aviso) {
+  PANT = 'permisos'; guardia();
+  $('main').innerHTML = '<div class="card centro"><div class="grupo-tit">📍🎙 Ubicación y micrófono</div>' +
+    '<p>Para hacer entrevistas la app necesita la <b>ubicación (GPS)</b> y el <b>micrófono</b>.</p>' +
+    (aviso ? '<div class="err-msg" style="display:block;margin-bottom:10px">' + esc(aviso) + '</div>' : '') +
+    '<p class="hint">Al tocar el botón, el teléfono va a preguntar dos veces: toque <b>Permitir</b> ' +
+    '(o <b>Mientras se usa la app</b>) en las dos.</p>' +
+    '<button class="btn ancho" id="pPedir">Permitir ubicación y micrófono</button>' +
+    '<button class="btn sec ancho" id="pVolver">Volver</button></div>';
+  $('pPedir').onclick = function () { solicitarPermisos(siguiente); };
+  $('pVolver').onclick = function () { pantallaInicio(); };
+}
+/** Pide los permisos (muestra la pregunta del navegador). */
+function solicitarPermisos(siguiente) {
   $('main').innerHTML = '<div class="card centro">📍🎙 Verificando permisos de ubicación y micrófono…<br>' +
-    '<span class="hint">Si el navegador pregunta, toque <b>Permitir</b>.</span></div>';
+    '<span class="hint">Si el teléfono pregunta, toque <b>Permitir</b>.</span></div>';
   var faltan = [];
   permisoGPS().then(function (m) { if (m) faltan.push(m); return permisoMicrofono(); })
     .then(function (m) {
       if (m) faltan.push(m);
-      if (!faltan.length) { PERMISOS_OK = true; siguiente(); }
-      else pantallaPermisos(faltan, siguiente);
+      if (!faltan.length) { PERMISOS_OK = true; siguiente(); return; }
+      // ¿El navegador todavía deja preguntar? (se cerró la pregunta, o iPhone): se vuelve a pedir, sin configuración
+      estadosPermisos().then(function (st) {
+        var bloqueado = EN_APPS_SCRIPT || st.gps === 'denied' || st.mic === 'denied' || (!st.gps && !st.mic);
+        if (bloqueado) pantallaPermisos(faltan, siguiente);
+        else pantallaAntesDePermisos(siguiente, 'No se dio el permiso. Toque el botón y elija Permitir.');
+      });
     });
 }
 function pantallaPermisos(faltan, siguiente) {
@@ -1192,15 +1231,18 @@ function pantallaPermisos(faltan, siguiente) {
       '<li>Revise también <b>Ajustes › Privacidad y seguridad › Localización</b>: que esté activada y que <b>Sitios web de Safari</b> diga <b>Al usar la app</b>.</li>' +
       '<li>Vuelva aquí y toque <b>Reintentar</b>; cuando pregunte, toque <b>Permitir</b>.</li></ol>'
     : '<ol class="pasos"><li>Encienda la <b>Ubicación</b> del teléfono (panel de arriba).</li>' +
-      '<li>En Chrome: toque el candado o el ícono ⓘ junto a la dirección › <b>Permisos</b> y active <b>Ubicación</b> y <b>Micrófono</b>.<br>' +
-      '<span class="hint">Si usa la app instalada: Chrome › ⋮ › Configuración › Configuración de sitios › Ubicación / Micrófono › permita este sitio.</span></li>' +
-      '<li>Vuelva aquí y toque <b>Reintentar</b>.</li></ol>';
+      '<li>En Chrome toque el ícono a la izquierda de la dirección (⚙ o ⓘ) › <b>Permisos</b> › <b>Restablecer permisos</b>. ' +
+      'Así el teléfono vuelve a preguntar.<br>' +
+      '<span class="hint">En la app instalada (sin barra de dirección): mantenga presionado el ícono de Form Collect › ⓘ Información ' +
+      '› Permisos (o Configuración del sitio) › permita Ubicación y Micrófono.</span></li>' +
+      '<li>Vuelva aquí y toque <b>Reintentar</b>; cuando pregunte, toque <b>Permitir</b>.</li></ol>';
   $('main').innerHTML = '<div class="card"><div class="grupo-tit">⚠️ Faltan permisos</div>' +
-    '<p>Para hacer entrevistas son obligatorios la <b>ubicación (GPS)</b> y el <b>micrófono</b>.</p>' +
+    '<p>Para hacer entrevistas son obligatorios la <b>ubicación (GPS)</b> y el <b>micrófono</b>. ' +
+    'El teléfono quedó con el permiso bloqueado y ya no deja preguntar de nuevo: hay que desbloquearlo así:</p>' +
     '<div class="err-msg" style="display:block">' + faltan.map(esc).join('<br>') + '</div>' + pasos +
     '<button class="btn ancho" id="pReint">Reintentar</button>' +
     '<button class="btn sec ancho" id="pVolver">Volver</button></div>';
-  $('pReint').onclick = function () { pedirPermisos(siguiente); };
+  $('pReint').onclick = function () { solicitarPermisos(siguiente); };
   $('pVolver').onclick = function () { pantallaInicio(); };
 }
 
