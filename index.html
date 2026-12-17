@@ -463,7 +463,7 @@ function toast(m, ms) { var t = $('toast'); t.textContent = m; t.style.display =
    - Versión web (GitHub Pages): POST a la URL /exec de la app web de Apps Script. */
 var EN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
 var API = '', CODIGO = '';
-var VERSION_WEB = '0.5.4 · 17/12/2026 21:00';   // se muestra al pie de la lista de encuestas
+var VERSION_WEB = '0.5.6 · 17/12/2026 22:00';   // se muestra al pie de la lista de encuestas
 (function () {
   function lsGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
@@ -976,6 +976,9 @@ function ajustarBucles(desde, hacia, dir) {
       if (k >= 0) { e.dentro = true; gpsOcultosDeVuelta(b); toast(etiquetaBucle(b) + ': vuelta ' + (e.hist.length + 1), 1800); return k; }
     }
     e.dentro = false;
+    // Se llegó al máximo de vueltas sin cumplir la condición de salida (p.ej. 5 intentos sin contacto):
+    // no se sigue con la encuesta (como el capítulo FUERA de SurveyToGo); se guarda el registro con los intentos.
+    if (!salir && b.q.salir_si) return { limite: b, desde: desde };
     return hacia;
   }
   var bd = bucleDe(desde), bh = bucleDe(hacia);
@@ -1520,6 +1523,7 @@ function mostrarPagina(i, dir) {
   if (i < 0) { i = 0; while (i < PAGINAS.length && !paginaVisible(i)) i++; }
   if (S && typeof S.pagina === 'number' && S.pagina !== i && dir) {
     var aj = ajustarBucles(S.pagina, i, dir);
+    if (aj && aj.limite) { pantallaLimiteBucle(aj.limite, aj.desde); return; }
     if (aj !== i) { i = aj; while (i >= 0 && i < PAGINAS.length && !paginaVisible(i)) i += dir; }
   }
   if (i >= PAGINAS.length) { pantallaFinal(); return; }
@@ -1545,6 +1549,35 @@ function mostrarPagina(i, dir) {
   $('btnAnt').onclick = function () { clearTimeout(_tAvance); anotarRegreso(i); mostrarPagina(i - 1, -1); window.scrollTo(0, 0); };
   $('btnSig').onclick = function () { if (validarPagina(i)) { mostrarPagina(i + 1, 1); window.scrollTo(0, 0); } };
   cabecera(Math.round(100 * i / PAGINAS.length));
+}
+
+/** Límite de vueltas de un bucle sin lograr la condición de salida: se guarda el registro y no sigue la encuesta. */
+function pantallaLimiteBucle(b, desde) {
+  var e = estadoBucle(b), n = e.hist.length;
+  S.pagina = desde; marcarTiempo(null); guardarBorrador();
+  audioSegunPagina(null);
+  $('main').innerHTML = '<div class="card centro"><div class="grupo-tit">⚠️ Se llegó al límite de ' + n + ' ' +
+    esc(etiquetaBucle(b).toLowerCase()) + (n === 1 ? '' : 's') + '</div>' +
+    '<p>No se cumplió la condición para seguir con la entrevista.</p>' +
+    '<p class="hint">Se guardará el registro con los ' + n + ' intentos (como incompleto) y debe iniciar uno nuevo. ' +
+    'Si se equivocó en el último intento, toque <b>Anterior</b> para corregirlo.</p></div>';
+  $('nav').classList.remove('oculto');
+  $('btnAnt').disabled = false; $('btnAnt').textContent = '‹ Anterior';
+  $('btnAnt').onclick = function () {                       // vuelve al último intento para corregirlo
+    var ant = e.hist.pop();
+    b.nombres.forEach(function (x) { delete S.valores[x]; });
+    if (ant) Object.keys(ant.valores).forEach(function (x) { S.valores[x] = ant.valores[x]; });
+    e.dentro = true; recalcular();
+    var k = primeraVisible(b, b.ultima, -1);
+    mostrarPagina(k >= 0 ? k : desde, -1); window.scrollTo(0, 0);
+  };
+  $('btnSig').disabled = false; $('btnSig').textContent = '✔ Guardar registro';
+  $('btnSig').onclick = function () {
+    S.nota = (S.nota ? S.nota + ' · ' : '') + 'Límite de ' + n + ' intentos sin lograr la entrevista';
+    finalizar('incompleta');
+  };
+  cabecera(Math.round(100 * desde / PAGINAS.length));
+  window.scrollTo(0, 0);
 }
 
 /* ======================= Tiempo por pantalla =======================
@@ -2164,7 +2197,14 @@ function blobB64(blob) {
 
 /** Sube los audios cuya encuesta ya llegó al servidor. */
 function subirAudios() {
-  var enviadas = function (uuid) { return !pendientes().some(function (r) { return r.uuid === uuid; }); };
+  // Solo se suben los audios de entrevistas ya enviadas: así el servidor les pone el número de entrevista
+  // (100023_D7K3M9_P10_1.webm). Los de una entrevista en pausa esperan a que se termine y se envíe.
+  var log = LS.get(kLog(), {}), pausa = enPausa();
+  var enviadas = function (uuid) {
+    if (pendientes().some(function (r) { return r.uuid === uuid; })) return false;    // aún no llega al servidor
+    if (pausa[uuid] || (S && S.uuid === uuid)) return false;                           // en pausa o en curso
+    return !(log[uuid] && log[uuid].estado === 'descartada');
+  };
   function subir(a) {
     return blobB64(a.blob).then(function (b64) {
       return llamar('subirAudio', { uuid: a.uuid, pregunta: a.pregunta || '', parte: a.parte, mime: a.mime, b64: b64,
