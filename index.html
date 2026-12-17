@@ -463,8 +463,15 @@ var API = '', CODIGO = '';
     var dada = qs.get('api') || '';
     if (dada) lsSet('fc_api', dada);
     API = dada || window.FC_API || lsGet('fc_api');
-    // Encuesta: ?p=CODIGO; si no viene, se muestra la lista de encuestas asignadas
-    CODIGO = qs.get('p') || '';
+    // Al abrir la app se muestra siempre la lista de encuestas asignadas. ?p=CODIGO solo vale en un enlace
+    // abierto en el navegador (no en la app instalada) y se quita de la dirección para que al volver a abrir
+    // (o al instalarla desde ahí) no entre directo a esa encuesta.
+    var instalada = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+    CODIGO = instalada ? '' : (qs.get('p') || '');
+    if (qs.get('p') && history.replaceState) {
+      qs.delete('p');
+      history.replaceState(null, '', location.pathname + (qs.toString() ? '?' + qs.toString() : ''));
+    }
   }
   CODIGO = String(CODIGO || '').trim().toUpperCase();
   if (CODIGO) lsSet('fc_ultimo', CODIGO);
@@ -728,7 +735,6 @@ function cerrarSesionTotal() {
 function cambiarEncuesta(cod) {
   CODIGO = String(cod).trim().toUpperCase();
   try { localStorage.setItem('fc_ultimo', CODIGO); } catch (e) {}
-  if (!EN_APPS_SCRIPT && history.replaceState) history.replaceState(null, '', location.pathname + '?p=' + encodeURIComponent(CODIGO));
   DEF = null; S = null; SESION = null; porNombre = {};
   arrancar();
 }
