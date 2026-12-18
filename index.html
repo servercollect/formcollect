@@ -131,6 +131,7 @@
   .lista-top { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
   .lista-usr { color:var(--suave); font-size:13px; }
   .btn-kebab { background:var(--lima); color:#333; border:0; width:44px; height:44px; display:flex; align-items:center; justify-content:center; cursor:pointer; flex:none; }
+  .lista-tit { font-size:15px; font-weight:600; color:var(--txt); margin:2px 0 4px; }
   .enc-item { padding:12px 0 6px; cursor:pointer; -webkit-tap-highlight-color:transparent; }
   .enc-item:active { background:#F1F7E1; }
   .enc-tit { color:var(--pri); font-size:21px; font-weight:700; line-height:1.25; padding-bottom:3px; border-bottom:3px solid var(--lima); }
@@ -171,6 +172,18 @@
   .tlis td.e-mal { color:var(--err); }
   .tlis tr.toca { cursor:pointer; }
   .tlis tr.toca:active td { background:#F1F7E1; }
+  .ficha-aud { background:#fff; border:1px solid var(--borde); }
+  .ficha-aud .cab { background:var(--lima); color:#fff; font-size:16px; padding:9px 12px; }
+  .ficha-aud .cont { padding:8px 12px 14px; }
+  .ficha-aud table { width:100%; border-collapse:collapse; font-size:14px; }
+  .ficha-aud td { padding:6px 4px; border-bottom:1px solid #e3e6ea; }
+  .ficha-aud td:first-child { font-weight:600; width:42%; }
+  .ficha-aud td.neg { font-weight:700; }
+  .ficha-aud td.rojo { font-weight:700; color:#C62828; }
+  .ficha-aud .obs-tit { font-weight:600; margin:12px 0 4px; font-size:14px; }
+  .ficha-aud .obs { border:1px solid #c8cdd2; min-height:70px; padding:8px 10px; font-size:14px; white-space:pre-line; }
+  .tlis td.pje { text-align:center; font-weight:600; }
+  .tlis td.obs { white-space:normal; min-width:120px; }
   .tlis tr.sub td { border-top:0; padding-top:0; color:var(--suave); font-size:12px; }
   .lista-vacia { color:var(--suave); font-size:14px; padding:16px 2px; }
   .lista-nota { color:var(--suave); font-size:12px; margin-top:8px; }
@@ -526,7 +539,8 @@ function toast(m, ms) { var t = $('toast'); t.textContent = m; t.style.display =
    - Versión web (GitHub Pages): POST a la URL /exec de la app web de Apps Script. */
 var EN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
 var API = '', CODIGO = '';
-var VERSION_WEB = '0.7.0 · 18/12/2026';
+var ENLACE_P = '', TICKET = '', ACCESO_ENC = '';   // enlace directo ?p=CODIGO&t=TICKET (encuestas CAWI)
+var VERSION_WEB = '0.8.0 · 18/12/2026';
 // Estados como en SurveyToGo. La app pone: Requiere Aprobación (terminada), Incompleta, Incidencias / Sin Entrevista
 // y No válida (TIPOREG 3, 4, 5 o 6). En la oficina se cambian en la hoja a Aprobada, Inicialmente Aprobada o Cancelada.
 var ESTADO_REQUIERE = 'Requiere Aprobación', ESTADO_INCOMPLETA = 'Incompleta', ESTADO_NO_VALIDA = 'No válida';
@@ -545,18 +559,150 @@ function esNoValida(e) { return /^no v[aá]lida$/i.test(String(e || '')); }   //
     var dada = qs.get('api') || '';
     if (dada) lsSet('fc_api', dada);
     API = dada || window.FC_API || lsGet('fc_api');
-    // Al abrir la app se muestra siempre la lista de encuestas asignadas: un ?p=CODIGO en el enlace (o en el
-    // acceso guardado en el teléfono) no abre esa encuesta, y se quita de la dirección.
+    // ?p=CODIGO: si la encuesta tiene Acceso libre o ticket (CAWI) se abre directo; si es de encuestadores, se
+    // muestra la lista de encuestas asignadas y el ?p= se quita de la dirección (ver iniciarCon).
     CODIGO = '';
-    if (qs.get('p') && history.replaceState) {
-      qs.delete('p');
-      history.replaceState(null, '', location.pathname + (qs.toString() ? '?' + qs.toString() : ''));
-    }
+    ENLACE_P = String(qs.get('p') || '').replace(/[^A-Za-z0-9_-]/g, '').toUpperCase();
+    TICKET = String(qs.get('t') || qs.get('ticket') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   }
   CODIGO = String(CODIGO || '').trim().toUpperCase();
   if (CODIGO) lsSet('fc_ultimo', CODIGO);
 })();
 function claveApi() { return CODIGO; }
+
+/* ======================= Equipo (sistema, modelo, marca, navegador) =======================
+   Se guarda en cada entrevista (_sistema, _modelo, _marca, _navegador) y en la hoja "<datos>-dispositivo".
+   Android con Chrome da el modelo (SM-A155M…); en iPhone el navegador solo dice "iPhone" y la versión de iOS. */
+var EQUIPO = LS.get('fc_equipo', null) || {};
+function marcaDeModelo(m) {
+  m = String(m || '');
+  var t = [[/^(SM-|GT-|Galaxy)/i, 'Samsung'], [/^(moto|XT\d{4})/i, 'Motorola'], [/^(Redmi|POCO|Mi |Xiaomi|M\d{4}[A-Z]|2\d{4,6}[A-Z][A-Z0-9]{1,4}$)/i, 'Xiaomi'],
+           [/^CPH\d/i, 'Oppo'], [/^RMX\d/i, 'Realme'], [/^(vivo|V2\d{3})/i, 'Vivo'], [/^Pixel/i, 'Google'], [/^(Infinix|X6\d{2})/i, 'Infinix'],
+           [/^(TECNO|[BCK][A-Z]\d{1,2}[a-z]?$)/i, 'Tecno'], [/^(HUAWEI|[A-Z]{3}-(L|LX|AL|TL)\d)/i, 'Huawei'], [/^(HONOR|[A-Z]{3}-NX\d)/i, 'Honor'],
+           [/^(ZTE|Blade)/i, 'ZTE'], [/^Nokia/i, 'Nokia'], [/^LM-/i, 'LG'], [/^(TCL|T\d{3}[A-Z])/i, 'TCL'], [/^(Alcatel|50\d{2}[A-Z])/i, 'Alcatel'],
+           [/^(OnePlus|CPH2\d{3}$|[A-Z]{2}\d{4}$)/i, 'OnePlus'], [/^(iPhone|iPad)/, 'Apple']];
+  for (var i = 0; i < t.length; i++) if (t[i][0].test(m)) return t[i][1];
+  return '';
+}
+function detectarEquipo() {
+  var ua = navigator.userAgent || '', e = { sistema: '', modelo: '', marca: '', navegador: '' }, m;
+  if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) {
+    m = ua.match(/OS (\d+)[_.](\d+)(?:[_.](\d+))?/);
+    e.sistema = 'iOS' + (m ? ' ' + m[1] + '.' + m[2] + (m[3] ? '.' + m[3] : '') : '');
+    e.modelo = /iPhone/.test(ua) ? 'iPhone' : 'iPad'; e.marca = 'Apple';
+  } else if ((m = ua.match(/Android\s?([\d.]*)/))) {
+    e.sistema = 'Android' + (m[1] ? ' ' + m[1] : '');
+    var mm = ua.match(/Android[^;)]*;\s*(?:[a-z]{2}[-_][A-Za-z]{2};\s*)?(.+?)(?:\s+Build\/[^;)]*)?(?:;\s*wv)?\)\s*(?:AppleWebKit|Gecko)/);
+    if (mm && mm[1] && !/^(K|wv|Linux|U)$|^(Mobile|Tablet)\b|rv:/.test(mm[1].trim())) e.modelo = mm[1].trim();
+  } else if (/Windows NT/.test(ua)) e.sistema = 'Windows';
+  else if (/Mac OS X/.test(ua)) e.sistema = 'macOS';
+  else if (/Linux/.test(ua)) e.sistema = 'Linux';
+  var nav = [[/SamsungBrowser\/(\d+)/, 'Samsung Internet'], [/EdgA?\/(\d+)/, 'Edge'], [/OPR\/(\d+)/, 'Opera'], [/CriOS\/(\d+)/, 'Chrome'],
+             [/FxiOS\/(\d+)/, 'Firefox'], [/Firefox\/(\d+)/, 'Firefox'], [/Chrome\/(\d+)/, 'Chrome'], [/Version\/(\d+).*Safari/, 'Safari']];
+  for (var i = 0; i < nav.length; i++) { var x = ua.match(nav[i][0]); if (x) { e.navegador = nav[i][1] + ' ' + x[1]; break; } }
+  if (/; wv\)/.test(ua)) e.navegador += ' (WebView)';
+  if (window.matchMedia && matchMedia('(display-mode: standalone)').matches) e.navegador += ' · app instalada';
+  e.marca = e.marca || marcaDeModelo(e.modelo);
+  EQUIPO = e; LS.set('fc_equipo', e);
+  // Chrome en Android esconde el modelo en el texto del navegador; se pide aparte (Client Hints)
+  try {
+    if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+      navigator.userAgentData.getHighEntropyValues(['model', 'platformVersion']).then(function (h) {
+        if (h.model) e.modelo = h.model;
+        if (/android/i.test(h.platform || '') && h.platformVersion) e.sistema = 'Android ' + String(h.platformVersion).replace(/(\.0)+$/, '');
+        e.marca = marcaDeModelo(e.modelo) || e.marca;
+        EQUIPO = e; LS.set('fc_equipo', e);
+      }).catch(function () {});
+    }
+  } catch (err) {}
+}
+detectarEquipo();
+/** Versiones de la encuesta usadas por día (de las entrevistas de este teléfono): {dia: 'v1, v2'} */
+function versionesPorDia(log) {
+  var d = {};
+  Object.keys(log).forEach(function (u) {
+    var e = log[u]; if (!e.version || !e.dia) return;
+    d[e.dia] = d[e.dia] || []; if (d[e.dia].indexOf(e.version) < 0) d[e.dia].push(e.version);
+  });
+  Object.keys(d).forEach(function (k) { d[k] = d[k].join(', '); });
+  return d;
+}
+
+/* ======================= Modalidad: campo · telefónica · CAWI =======================
+   Columna "modalidad" de settings (la pone CreaForm). Campo (o vacío): como siempre, GPS y micrófono obligatorios.
+   Telefónica: sin permisos, sin GPS automático ni ocultos y sin grabar. CAWI: igual que telefónica y, si la encuesta
+   tiene Acceso libre o ticket, el enlace ?p=CODIGO (&t=TICKET) abre directo el cuestionario, sin usuario ni menú. */
+var CAWI = false;           // encuesta abierta por enlace directo (Acceso libre o ticket)
+function modalidad() {
+  var m = String(DEF && DEF.settings && DEF.settings.modalidad || '').toLowerCase().trim();
+  if (/^tel/.test(m)) return 'telefonica';
+  if (/^(cawi|web|online|en ?l[ií]nea)/.test(m)) return 'cawi';
+  return CAWI ? 'cawi' : 'campo';
+}
+function esCampo() { return modalidad() === 'campo'; }
+/** GPS automático (al iniciar) y GPS ocultos: solo en campo. Una pregunta GPS visible sí pide la ubicación. */
+function capturarGPSauto(ok, mal) { if (!esCampo()) { if (mal) mal('sin GPS en esta modalidad'); return; } capturarGPS(ok, mal); }
+function quitarEnlaceDeLaDireccion() {
+  if (!EN_APPS_SCRIPT && history.replaceState) { try { history.replaceState(null, '', location.pathname); } catch (e) {} }
+}
+function kCawiHecha() { return 'fc_cawi_hecha_' + CODIGO + (TICKET ? '_' + TICKET : ''); }
+
+/** Pantalla de inicio para quien responde por enlace: título, y Comenzar o Continuar. */
+function pantallaCawi(aviso) {
+  S = null; PANT = 'inicio'; guardia();
+  $('nav').classList.add('oculto'); $('hSalir').classList.add('oculto'); $('hMenu').classList.add('oculto'); cerrarMenu();
+  $('hTitulo').innerHTML = '<span>' + esc(DEF.settings.form_title || 'Encuesta') + '</span>';
+  document.title = DEF.settings.form_title || 'Encuesta';
+  $('hUsuario').textContent = ''; cabecera(0);
+  var pausas = enPausa(), u = Object.keys(pausas)[0], hecha = LS.get(kCawiHecha(), null);
+  var h = '';
+  if (ERRORES.length) h += '<div class="error-box"><b>El cuestionario tiene errores:</b><br>' + ERRORES.map(esc).join('<br>') + '</div>';
+  if (aviso) {
+    h += '<div class="card centro"><div class="exito" style="color:var(--txt)">' + esc(aviso) + '</div></div>';
+  } else if (hecha && !u && TICKET) {
+    h += '<div class="card centro"><div class="exito">✔ Ya respondió esta encuesta</div><p class="hint">¡Gracias por su participación!</p></div>';
+  } else {
+    h += '<div class="card centro"><div class="grupo-tit" style="font-size:22px">' + esc(DEF.settings.form_title || 'Encuesta') + '</div>' +
+      (u ? '<p class="hint">Tiene una respuesta sin terminar en este equipo. Puede continuarla donde quedó.</p>'
+         : (hecha ? '<p class="hint">Ya envió una respuesta desde este equipo.</p>' : '<p class="hint">Gracias por participar. Le tomará solo unos minutos.</p>')) +
+      '<button class="btn ancho" id="cIr"' + (ERRORES.length ? ' disabled' : '') + '>' + (u ? 'Continuar' : (hecha ? 'Responder de nuevo' : 'Comenzar')) + '</button></div>';
+  }
+  $('main').innerHTML = h;
+  if ($('cIr')) $('cIr').onclick = function () { if (u) continuarEntrevista(u); else nuevaEncuesta(); };
+  window.scrollTo(0, 0);
+}
+/** Fin de la respuesta por enlace. */
+function pantallaGraciasCawi(estado) {
+  LS.set(kCawiHecha(), { fecha: fechaHora(new Date()) });
+  $('nav').classList.add('oculto'); $('hSalir').classList.add('oculto');
+  $('main').innerHTML = '<div class="card centro"><div class="exito">✔ ¡Gracias por responder!</div>' +
+    '<p class="hint" id="fEstado">Enviando su respuesta…</p></div>';
+  cabecera(0);
+  var intentar = function () {
+    enviarPendientes(true).then(function (r) {
+      var e = $('fEstado'); if (!e) return;
+      if (!r.quedan) { e.textContent = 'Su respuesta fue recibida. Ya puede cerrar esta página.'; return; }
+      var red = !r.error || /fetch|network|red|conexi|offline|Failed|NetworkError|Load failed/i.test(r.error);
+      if (red) { e.textContent = 'Sin conexión: su respuesta quedó guardada en este equipo. No cierre esta página; se enviará sola al volver la conexión.'; setTimeout(intentar, 30000); }
+      else e.textContent = 'No se pudo registrar su respuesta: ' + r.error;
+    });
+  };
+  intentar();
+}
+/** Encuesta con ticket: revisa el enlace antes de mostrar el cuestionario (sin señal, se deja seguir). */
+function iniciarCawi() {
+  SESION = { usuario: TICKET ? 't-' + TICKET : 'cawi', nombre: '', token: '' }; REQ_LOGIN = false;
+  limpiarCopias(); enviarPendientes(true);
+  if (!TICKET && ACCESO_ENC === 'ticket') { pantallaCawi('Este enlace no es válido: le falta el código personal. Use el enlace completo que recibió.'); return; }
+  if (!TICKET) { pantallaCawi(); return; }
+  $('main').innerHTML = '<div class="card centro">Verificando el enlace…</div>';
+  var p = enPausa(), u = Object.keys(p)[0];
+  llamar('abrirTicket', { ticket: TICKET, uuid: u || '' }).then(function (r) {
+    if (r && r.ok) { pantallaCawi(); return; }
+    if (r && r.respondida) LS.set(kCawiHecha(), { fecha: '' });
+    pantallaCawi(r && r.mensaje || 'Este enlace no es válido.');
+  }).catch(function () { pantallaCawi(); });
+}
 
 /** Código corto de este teléfono (como el D… de SurveyToGo): se crea una vez y se conserva. */
 function codigoDispositivo() {
@@ -689,6 +835,7 @@ function opcionesDe(q) {
 /* ======================= Inicio ======================= */
 function arrancar() {
   if (!EN_APPS_SCRIPT && !API) { pantallaServidor(); return; }
+  if (!CODIGO && ENLACE_P) { CODIGO = ENLACE_P; ENLACE_P = ''; CAWI = 'probar'; }
   if (!CODIGO) { if (LS.get(K_SES, null)) pantallaElegir(); else pantallaLogin(); return; }
   $('main').innerHTML = '<div class="card centro">Cargando formulario…</div>';
   llamar('obtenerFormulario').then(function (r) {
@@ -785,10 +932,10 @@ function alAtras() {
     clearTimeout(_tAvance);
     if (RECIEN_REANUDADA) { RECIEN_REANUDADA = false; volverAPausa(); guardia(); return; }
     if (!$('nav').classList.contains('oculto') && !$('btnAnt').disabled) $('btnAnt').click();
-    else dialogoSalir();
+    else if (!CAWI) dialogoSalir();
     guardia(); return;
   }
-  if (!CODIGO) return;                            // lista de encuestas o ingreso: atrás sale de la app
+  if (!CODIGO || CAWI) return;                    // lista de encuestas, ingreso o enlace CAWI: atrás sale de la app
   if (PANT !== 'inicio' && DEF && (SESION || !REQ_LOGIN)) { pantallaInicio(); guardia(); return; }
   volverALista();
 }
@@ -818,6 +965,7 @@ function pantallaElegir() {
   iconoMenu(true);
   if (ses) $('hMenu').classList.remove('oculto');       // ⋮ arriba, en la barra verde
   var h = '<div class="hoja">' +
+          (ses ? '<div class="lista-tit">Seleccione una encuesta para realizar entrevistas</div>' : '') +
           (AVISO_LISTA ? '<div class="err-msg" style="display:block">' + esc(AVISO_LISTA) + '</div>' : '') +
           '<div id="eLista"></div>' +
           (ses ? '' : '<button class="btn ancho" id="eIngresar" style="margin-top:12px">Iniciar sesión</button>') +
@@ -893,6 +1041,15 @@ function pantallaServidor() {
 }
 
 function iniciarCon(r) {
+  ACCESO_ENC = r.acceso || (r.requiereLogin ? 'usuarios' : 'libre');
+  if (CAWI === 'probar') {
+    if (ACCESO_ENC === 'usuarios') {          // enlace de una encuesta de encuestadores: a la lista de encuestas
+      CAWI = false; CODIGO = ''; TICKET = ''; quitarEnlaceDeLaDireccion();
+      if (LS.get(K_SES, null)) pantallaElegir(); else pantallaLogin();
+      return;
+    }
+    CAWI = true;
+  }
   DEF = r.def; REQ_LOGIN = r.requiereLogin; AVISOS = r.avisos || []; ERRORES = r.errores || [];
   Q = DEF.preguntas;
   Q.forEach(function (q) { if (q.name) porNombre[q.name] = q; });
@@ -910,6 +1067,7 @@ function iniciarCon(r) {
     try { XP.compilar(g.condicion); } catch (e) { ERRORES.push('Hoja calidad (' + (g.descripcion || g.condicion) + '): ' + e.message); }
   });
   armarPaginas();
+  if (CAWI) { iniciarCawi(); return; }
   if (!REQ_LOGIN) { SESION = { usuario: '', nombre: '', token: '' }; pantallaInicio(); }
   else {
     var cod = CODIGO;
@@ -1136,7 +1294,7 @@ function gpsOcultosDeVuelta(b) {
   b.nombres.forEach(function (n) {
     var q = porNombre[n];
     if (!q || !esOculta(q) || (S.valores[n] != null && S.valores[n] !== '')) return;
-    capturarGPS(function (p) {
+    capturarGPSauto(function (p) {
       // solo si sigue siendo la misma entrevista y la misma vuelta
       if (S && S.uuid === uuid && estadoBucle(b).hist.length === vuelta && estadoBucle(b).dentro) {
         S.valores[n] = [p.lat, p.lon, p.alt || 0, p.acc].join(' '); guardarBorrador();
@@ -1260,6 +1418,7 @@ function tipoReg(v) {
 }
 
 function pantallaInicio() {
+  if (CAWI) { pantallaCawi(); return; }
   S = null; PANT = 'inicio';
   if (DEF) tituloApp(DEF.settings.form_title);
   guardia();
@@ -1277,7 +1436,7 @@ function pantallaInicio() {
     '<div class="tres-nota" id="iSrv"></div>' +
     '<div class="tabs">' +
       '<button data-t="pend">Pendientes subir</button><button data-t="pausa">En Pausa</button>' +
-      '<button data-t="hist">Historial</button><button class="vacia" disabled></button></div>' +
+      '<button data-t="hist">Historial</button><button data-t="aud">Auditoría</button></div>' +
     '<div id="iLista"></div></div>';
   $('main').innerHTML = h;
   if ($('iNueva')) $('iNueva').onclick = function () { nuevaEncuesta(); };
@@ -1384,7 +1543,8 @@ function pintarPestana() {
       '<div class="lista-nota">Se suben solas al haber señal. El ID lo pone el servidor al recibirlas.</div>';
   } else if (TAB === 'pausa') {
     var p = enPausa();
-    var lp = Object.keys(p).map(function (k) { return p[k]; }).sort(function (a, b) { return (b.inicioMs || 0) - (a.inicioMs || 0); });
+    /* La que se tocó por última vez va primero: si la app se cerró a mitad de una entrevista, esa queda arriba */
+    var lp = Object.keys(p).map(function (k) { return p[k]; }).sort(function (a, b) { return (b.ultimoMs || b.inicioMs || 0) - (a.ultimoMs || a.inicioMs || 0); });
     h = tablaLista(cab, lp.map(function (b) {
       var pag = Math.min((b.pagina || 0) + 1, PAGINAS.length);
       return '<tr class="toca" data-u="' + esc(b.uuid) + '"><td>' + fechaCelda(b.inicio) + '</td><td>' + esc(codigoDispositivo()) +
@@ -1393,6 +1553,18 @@ function pintarPestana() {
         (b.nota ? '<tr class="toca sub" data-u="' + esc(b.uuid) + '"><td colspan="5">📝 ' + esc(b.nota) + '</td></tr>' : '');
     }), 'No hay entrevistas en pausa.');
     if (lp.length) h += '<div class="lista-nota">Toque una entrevista para continuarla o ver sus respuestas.</div>';
+  } else if (TAB === 'aud') {
+    if (!HIST) h = '<div class="lista-vacia">Sin conexión. La auditoría se verá cuando haya señal.</div>';
+    else if (!HIST.auditadas) h = '<div class="lista-vacia">El servidor todavía no tiene la versión con Auditoría. Avise a su supervisor.</div>';
+    else {
+      h = tablaLista(['Fecha', 'ID', 'Estado', 'Puntaje', 'Observación'], HIST.auditadas.map(function (x) {
+        return '<tr class="toca" data-a="' + esc(x.u) + '"><td>' + fechaCelda(x.f) + '</td><td class="id">' + esc(x.id) +
+          '</td><td class="' + claseEstado(x.e) + '">' + esc(estadoCorto(x.e, false)) + '</td><td class="pje">' + esc(x.pa) +
+          '</td><td class="obs">' + esc(x.ob) + '</td></tr>';
+      }), 'No tiene entrevistas con observaciones del auditor.');
+      if (HIST.auditadas.length) h += '<div class="lista-nota">Entrevistas con observación del auditor' +
+        (HIST.sinSenal ? ' · sin conexión: datos del ' + esc(fechaLista(HIST.cuando)) : '') + '.</div>';
+    }
   } else {
     if (!HIST) h = '<div class="lista-vacia">Sin conexión. El historial se verá cuando haya señal.</div>';
     else if (!HIST.lista) h = '<div class="lista-vacia">El servidor todavía no tiene la versión con Historial. Avise a su supervisor.</div>';
@@ -1410,9 +1582,42 @@ function pintarPestana() {
   Array.prototype.forEach.call(document.querySelectorAll('#iLista tr[data-u].toca'), function (tr) {
     tr.onclick = function () { dialogoPausa(tr.getAttribute('data-u')); };
   });
+  Array.prototype.forEach.call(document.querySelectorAll('#iLista tr[data-a]'), function (tr) {
+    tr.onclick = function () {
+      var u = tr.getAttribute('data-a'), x = (HIST && HIST.auditadas || []).filter(function (a) { return a.u === u; })[0];
+      if (x) pantallaFichaAud(x);
+    };
+  });
   Array.prototype.forEach.call(document.querySelectorAll('#iLista tr[data-h]'), function (tr) {
     tr.onclick = function () { verDelHistorial(tr.getAttribute('data-h'), tr.children[2].textContent); };
   });
+}
+
+/** Pestaña Auditoría: ficha como la Ficha de Auditoría de Form Operaciones. */
+function pantallaFichaAud(x) {
+  PANT = 'ficha'; subpantalla();
+  $('hMenu').classList.add('oculto'); $('nav').classList.add('oculto');
+  var sx = x.sx || '';
+  var qs = porNombre.SEXO;
+  if (sx && qs && qs.list && DEF.listas[qs.list]) sx = String(etiquetaOpcion(qs, sx)).replace(/\*\*/g, '');
+  var du = String(x.du == null ? '' : x.du).trim(), n = Number(du);
+  if (du && isFinite(n)) du = String(Math.round(n * 10) / 10);
+  var fe = String(x.fe || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  var campos = [['Proyecto:', CODIGO, 'neg'], ['SbjNum:', x.id], ['Encuestador:', SESION ? (SESION.nombre || SESION.usuario) : ''],
+    ['Status:', x.e, /^cancelada|^no v[aá]lid/i.test(x.e || '') ? 'rojo' : ''], ['Puntaje:', x.pa],
+    ['Seg:', x.seg], ['Cons:', x.con], ['Sexo:', sx], ['Duración:', du ? du + ' min' : ''],
+    ['Fecha:', fe ? fe[3] + '/' + fe[2] + '/' + fe[1] : (x.fe || '')]];
+  // Seg, Cons, Sexo, Duración y Fecha se quitan si la encuesta no tiene ese dato
+  var opcionales = ['Seg:', 'Cons:', 'Sexo:', 'Duración:', 'Fecha:'];
+  campos = campos.filter(function (c) { return opcionales.indexOf(c[0]) < 0 || String(c[1] == null ? '' : c[1]).trim() !== ''; });
+  $('main').innerHTML = '<button class="btn sec" id="faVolver" style="margin-bottom:10px">‹ Volver</button>' +
+    '<div class="ficha-aud"><div class="cab">Ficha de Auditoría</div><div class="cont"><table>' +
+    campos.map(function (c) { return '<tr><td>' + c[0] + '</td><td class="' + (c[2] || '') + '">' + esc(c[1] == null ? '' : c[1]) + '</td></tr>'; }).join('') +
+    '</table><div class="obs-tit">Observaciones:</div><div class="obs">' + esc(x.ob || '(sin observaciones)') + '</div></div></div>' +
+    '<button class="btn sec ancho" id="faResp" style="margin-top:12px">Ver respuestas de la entrevista</button>';
+  $('faVolver').onclick = pantallaInicio;
+  $('faResp').onclick = function () { verDelHistorial(x.u, x.id); };
+  window.scrollTo(0, 0);
 }
 
 /** Entrevista en pausa elegida: Continuar / Ver / Cancelar. */
@@ -1493,12 +1698,13 @@ function llamarCon(cod) {          // llamar() con otra encuesta, sin abrirla
 function menuLista() {
   var ses = LS.get(K_SES, null);
   $('menu').innerHTML = '<button id="lsEnc">Sincronización de encuestas</button>' +
-    '<button id="lsRes">Sincronización de resultados</button>' +
-    (ses ? '<button id="lsSalir" class="peligro">Cerrar sesión</button>' : '');
+    '<button id="lsRes">Sincronización de resultados</button>' + botonesSoporte() +
+    (ses ? '<div class="msec">Sesión</div><button id="lsSalir" class="peligro">Cerrar sesión</button>' : '');
   $('menu').classList.remove('dlg');
   $('menu').classList.remove('oculto'); $('menuFondo').classList.remove('oculto');
   $('lsEnc').onclick = function () { cerrarMenu(); sincronizarEncuestas(); };
   $('lsRes').onclick = function () { cerrarMenu(); sincronizarResultados(); };
+  conectarSoporte();
   if ($('lsSalir')) $('lsSalir').onclick = function () {
     cerrarMenu();
     if (!confirm('¿Cerrar sesión en este teléfono? Las entrevistas guardadas se conservan.')) return;
@@ -1612,7 +1818,7 @@ function estadosPermisos() {
  *  Si aún se pueden pedir, primero explica y pide con un botón (así es difícil tocar "No" por error);
  *  si el navegador los bloqueó, muestra cómo desbloquearlos. */
 function pedirPermisos(siguiente) {
-  if (PERMISOS_OK) { siguiente(); return; }
+  if (PERMISOS_OK || !esCampo()) { siguiente(); return; }
   $('hMenu').classList.add('oculto'); cerrarMenu();
   estadosPermisos().then(function (st) {
     if (st.gps === 'granted' && (st.mic === 'granted' || EN_APPS_SCRIPT)) { solicitarPermisos(siguiente); return; }
@@ -1676,7 +1882,7 @@ function pantallaPermisos(faltan, siguiente) {
 function continuarEntrevista(uuid) {
   var b = enPausa()[uuid];
   if (!b) return;
-  if (!PERMISOS_OK) { pedirPermisos(function () { continuarEntrevista(uuid); }); return; }
+  if (!PERMISOS_OK && esCampo()) { pedirPermisos(function () { continuarEntrevista(uuid); }); return; }
   $('hMenu').classList.add('oculto'); cerrarMenu();
   S = b; S.tMarca = null; S.tOculto = null;
   aplicarRotacion(); PANT = 'entrevista'; guardia();
@@ -1707,6 +1913,7 @@ function dialogoSalir() {
   $('sVolver').onclick = cerrarMenu;
   $('sPausa').onclick = function () {
     marcarTiempo(null); S.nota = $('sNota').value.trim(); guardarBorrador();
+    reg('ENTREV', 'Pausada ' + String(S.uuid).slice(0, 8) + ' en ' + (preguntaActual() || 'pantalla ' + ((S.pagina || 0) + 1)));
     cerrarMenu(); AUDIO_PEDIDO = null;
     detenerAudio().then(guardarAudioLocal).then(function () { toast('Entrevista en pausa. Continúela desde el inicio.', 3500); pantallaInicio(); });
   };
@@ -1779,11 +1986,11 @@ function estadoReporte(txt) {
   LS.set('fc_repest_' + CODIGO, txt);
   if ($('mRep')) $('mRep').textContent = txt;
 }
-/** Manda al servidor el resumen de este teléfono (hoja "encuestadores", para el supervisor).
+/** Manda al servidor el resumen de este teléfono (hoja "datos-dispositivo", para el supervisor).
     Se llama al volver al inicio y después de cada envío; si no hay señal, se intenta la próxima vez. */
 var REPORTE_T = null;
 function reportarEstado(ya) {
-  if (!DEF || !CODIGO || (REQ_LOGIN && !SESION)) return;
+  if (!DEF || !CODIGO || CAWI || (REQ_LOGIN && !SESION)) return;
   clearTimeout(REPORTE_T);
   REPORTE_T = setTimeout(function () {
     var usuario = SESION ? SESION.usuario : '';
@@ -1791,13 +1998,14 @@ function reportarEstado(ya) {
       return IDB.todos().catch(function () { return []; }).then(function (l) {
         var aud = (l || []).filter(function (a) { return a.form === CODIGO; }).concat(AUDIO_DIRECTO);
         var c = contarPorDia(log, aud);
-        var dias = Object.keys(c.dias).sort().map(function (d) { var f = c.dias[d]; return [d, f.comp, f.inc, f.desc, f.pend, f.pausa, f.aud, f.sin, f.nv]; });
-        var firma = JSON.stringify(dias), k = 'fc_rep_' + CODIGO + '_' + usuario, prev = LS.get(k, null);
+        var vers = versionesPorDia(log);
+        var dias = Object.keys(c.dias).sort().map(function (d) { var f = c.dias[d]; return [d, f.comp, f.inc, f.desc, f.pend, f.pausa, f.aud, f.sin, f.nv, vers[d] || '']; });
+        var firma = JSON.stringify([dias, EQUIPO]), k = 'fc_rep_' + CODIGO + '_' + usuario, prev = LS.get(k, null);
         // Si no cambió nada, se reporta como máximo cada 30 minutos (para que se vea "Último reporte")
         if (!ya && prev && prev.firma === firma && Date.now() - prev.ms < 30 * 60000) return;
         return llamar('reportarEncuestador', conZona({
           usuario: usuario, token: SESION ? SESION.token : '', nombre: SESION ? SESION.nombre || '' : '',
-          dispositivo: codigoDispositivo(), dias: dias
+          dispositivo: codigoDispositivo(), dias: dias, equipo: EQUIPO, version: DEF && DEF.settings ? DEF.settings.version || '' : ''
         })).then(function (r) {
           LS.set(k, { firma: firma, ms: Date.now() });
           estadoReporte('Reporte al supervisor: enviado ' + fechaHora(new Date()).slice(11, 16) + ' (' + dias.length + ' día(s))');
@@ -1886,6 +2094,7 @@ function abrirMenu() {
   h += '<div class="msec">Copia en este teléfono</div><div class="mnota" id="mNCopias">…</div>' +
        '<button id="mReenv" disabled>Reenviar entrevistas ya enviadas</button>' +
        '<button id="mDesc">Descargar respaldo (archivo)</button>';
+  h += botonesSoporte();
   if (REQ_LOGIN) h += '<div class="msec">Sesión' + (SESION && SESION.nombre ? ': ' + esc(SESION.nombre) : '') + '</div>' +
                       '<button id="mSalir" class="peligro">Cerrar sesión</button>';
   $('menu').innerHTML = h; $('menu').classList.remove('dlg');
@@ -1901,6 +2110,7 @@ function abrirMenu() {
     if (confirm('¿Volver a enviar al servidor las entrevistas guardadas en este teléfono? Las que ya llegaron no se duplican.')) reenviarCopias();
   };
   $('mDesc').onclick = function () { cerrarMenu(); descargarRespaldo(); };
+  conectarSoporte();
   if ($('mServ')) $('mServ').onclick = function () { cerrarMenu(); arrancar(); };
   if ($('mMis')) $('mMis').onclick = function () { cerrarMenu(); pantallaMisEntrevistas(); };
   if ($('mOtra')) $('mOtra').onclick = function () {
@@ -1926,7 +2136,7 @@ function iconoMenu(kebab) { $('hMenu').innerHTML = kebab ? ICONO_KEBAB : ICONO_H
 $('menuFondo').onclick = cerrarMenu;
 
 function nuevaEncuesta() {
-  if (!PERMISOS_OK) { pedirPermisos(nuevaEncuesta); return; }
+  if (!PERMISOS_OK && esCampo()) { pedirPermisos(nuevaEncuesta); return; }
   $('hMenu').classList.add('oculto'); cerrarMenu();
   descartarAudio();
   S = { uuid: nuevoUuid(), inicio: fechaHora(new Date()), inicioMs: Date.now(), valores: {}, pagina: 0, meta: {} };
@@ -1938,10 +2148,10 @@ function nuevaEncuesta() {
     else if (d === 'now()') S.valores[q.name] = fechaHora(new Date()).replace(' ', 'T').slice(0, 16);
     else S.valores[q.name] = d;
   });
-  if (DEF.settings.gps_automatico) capturarGPS(function (p) { if (S) { S.meta = p; guardarBorrador(); } }, function () {});
+  if (DEF.settings.gps_automatico) capturarGPSauto(function (p) { if (S) { S.meta = p; guardarBorrador(); } }, function () {});
   var uuidGps = S.uuid;
   Q.filter(function (q) { return esOculta(q) && !bucleDePregunta(q.name); }).forEach(function (q) {
-    capturarGPS(function (p) {
+    capturarGPSauto(function (p) {
       if (S && S.uuid === uuidGps) { S.valores[q.name] = [p.lat, p.lon, p.alt || 0, p.acc].join(' '); guardarBorrador(); }
     }, function () {});
   });
@@ -1955,7 +2165,7 @@ function nuevaEncuesta() {
   mostrarPagina(0, 1);
 }
 
-function guardarBorrador() { if (!S) return; var m = enPausa(); m[S.uuid] = S; LS.set(kPausa(), m); }
+function guardarBorrador() { if (!S) return; S.ultimoMs = Date.now(); var m = enPausa(); m[S.uuid] = S; LS.set(kPausa(), m); }
 
 function paginaVisible(i) {
   var p = PAGINAS[i];
@@ -1987,7 +2197,7 @@ function mostrarPagina(i, dir) {
   p.items.forEach(function (j) { conectarPregunta(Q[j]); });
   refrescar();
   audioSegunPagina(p);
-  $('nav').classList.remove('oculto'); $('hSalir').classList.remove('oculto');
+  $('nav').classList.remove('oculto'); $('hSalir').classList.toggle('oculto', !!CAWI);
   var hayAnterior = false; for (var k = i - 1; k >= 0; k--) if (paginaVisible(k)) { hayAnterior = true; break; }
   $('btnAnt').disabled = !hayAnterior;
   $('btnAnt').textContent = '‹ Anterior';
@@ -2455,7 +2665,7 @@ function pantallaFinal() {
   }
   marcarAlcanzadas(Q.length); recalcular();                     // horas ocultas del final (HORAFINOC…)
   S.pagina = PAGINAS.length; marcarTiempo('rev'); guardarBorrador();
-  $('hSalir').classList.remove('oculto');
+  $('hSalir').classList.toggle('oculto', !!CAWI);
   audioSegunPagina(null);
   cabecera(100);
   var filas = '';
@@ -2479,13 +2689,13 @@ function pantallaFinal() {
     if (q.type === 'geopoint' && v) v = textoGPS(v);
     filas += '<tr><td>' + interpolar(q.label || q.name) + '</td><td>' + esc(v) + '</td></tr>';
   });
-  $('main').innerHTML = '<div class="card"><div class="grupo-tit">Revisar y guardar</div>' +
-    '<div class="hint">Revise las respuestas. Puede volver atrás para corregir.</div>' +
+  $('main').innerHTML = '<div class="card"><div class="grupo-tit">' + (CAWI ? 'Revise sus respuestas' : 'Revisar y guardar') + '</div>' +
+    '<div class="hint">' + (CAWI ? 'Si quiere cambiar algo, use «Anterior». Para terminar, pulse «Enviar respuestas».' : 'Revise las respuestas. Puede volver atrás para corregir.') + '</div>' +
     '<table class="resumen" style="width:100%;border-collapse:collapse">' + filas + '</table></div>';
   $('nav').classList.remove('oculto');
   $('btnAnt').disabled = false;
   $('btnAnt').onclick = function () { mostrarPagina(PAGINAS.length - 1, -1); window.scrollTo(0, 0); };
-  $('btnSig').textContent = '✔ Guardar entrevista';
+  $('btnSig').textContent = CAWI ? '✔ Enviar respuestas' : '✔ Guardar entrevista';
   $('btnSig').onclick = finalizar;
   window.scrollTo(0, 0);
 }
@@ -2522,14 +2732,16 @@ function finalizar2(estado) {
     version: DEF.settings.version, meta: S.meta || {}, valores: valores,
     audioEstado: S.audioGrabo ? 'pendiente de subir' : (S.audioEstado || ''),
     estado: estado || 'completa', nota: S.nota || '', dispositivo: codigoDispositivo(),
-    tiempos: S.tiempos || {}, bucles: vueltasParaGuardar(), orden: ordenesMostrados()
+    tiempos: S.tiempos || {}, bucles: vueltasParaGuardar(), orden: ordenesMostrados(), equipo: EQUIPO
   };
+  if (CAWI) { rec.usuario = ''; rec.token = ''; if (TICKET) rec.ticket = TICKET; }
   try { var cal = calcularCalidad(rec); if (cal) rec.calidad = cal; } catch (e) { console.warn('calidad: ' + e); }
-  anotarEntrevista(rec.uuid, { dia: rec.fin.slice(0, 10), estado: rec.estado, subida: false }, rec.usuario);
+  anotarEntrevista(rec.uuid, { dia: rec.fin.slice(0, 10), estado: rec.estado, subida: false, version: rec.version || '' }, rec.usuario);
   var pend = pendientes(); pend.push(rec);
   if (!LS.set(kPend(), pend)) { alert('No se pudo guardar en este equipo (almacenamiento lleno o bloqueado). Se intentará enviar directamente.'); }
   quitarDePausa(S.uuid);
   S = null; PANT = 'fin'; guardia();
+  if (CAWI) { pantallaGraciasCawi(estado); return; }
   $('nav').classList.add('oculto'); $('hSalir').classList.add('oculto');
   $('main').innerHTML = '<div class="card centro"><div class="exito">' + (estado === ESTADO_INCIDENCIAS ? '✔ Registro guardado' : '✔ Entrevista guardada') +
       '</div><p class="hint">Estado: <b>' + esc(estado) + '</b></p>' +
@@ -2581,7 +2793,8 @@ function enviarPendientes(silencioso) {
     cabecera();
     if (!silencioso && (enviados || error || quedan)) toast(error ? 'No se pudo enviar (' + (error.message || error) + '). Quedan ' + quedan + '.' : 'Enviadas: ' + enviados, 4000);
     reportarEstado();
-    if (!S && PANT === 'inicio') { refrescarInicio(); if (enviados) consultarHistorial(); }
+    subirErrores();
+    if (!S && PANT === 'inicio' && !CAWI) { refrescarInicio(); if (enviados) consultarHistorial(); }
     return { enviados: enviados, quedan: quedan, error: error ? String(error.message || error) : '' };
   });
 }
@@ -2596,6 +2809,7 @@ var AUD_PEND = 0;          // audios guardados en el teléfono sin subir
 var AUDIO_DIRECTO = [];    // audios que no se pudieron guardar en el teléfono
 
 function modoAudio() {
+  if (!esCampo()) return '';
   if (Q.some(function (q) { return esSi(q.grabar); })) return 'preguntas';
   if (Q.some(function (q) { return q.type === 'background-audio'; })) return 'toda';
   return '';
@@ -2641,9 +2855,11 @@ function iniciarAudio(clave) {
     AUDIO = a;
     r.ondataavailable = function (e) { if (e.data && e.data.size) a.chunks.push(e.data); };
     r.start(5000);
+    reg('AUDIO', 'Graba ' + (clave || 'toda la entrevista') + ' parte ' + pedido.parte);
     S.audioGrabo = true; S.audioEstado = ''; guardarBorrador(); cabecera();
   }).catch(function (e) {
     if (AUDIO_PEDIDO === pedido) AUDIO_PEDIDO = null;
+    reg('AUDIO', 'No se pudo activar el micrófono (' + (e.name || '') + ' ' + (e.message || e) + ')', 'E');
     if (S && S.uuid === pedido.uuid && !S.audioGrabo) { S.audioEstado = 'sin micrófono (' + (e.name || e.message || e) + ')'; guardarBorrador(); }
     toast('No se pudo activar el micrófono: la entrevista sigue sin audio.', 4000);
   });
@@ -2739,9 +2955,9 @@ var IDB = {
     if (self.db) return Promise.resolve(self.db);
     return new Promise(function (ok, mal) {
       if (!window.indexedDB) { mal(new Error('sin IndexedDB')); return; }
-      var r = indexedDB.open('form_collect', 2);
+      var r = indexedDB.open('form_collect', 3);
       r.onupgradeneeded = function () {
-        ['audios', 'enviadas', 'audios_env'].forEach(function (n) {
+        ['audios', 'enviadas', 'audios_env', 'registro'].forEach(function (n) {
           if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, { keyPath: 'clave' });
         });
       };
@@ -2849,14 +3065,215 @@ function descargarRespaldo() {
 window.addEventListener('online', function () { enviarPendientes(true); });
 setInterval(function () { if (navigator.onLine !== false) enviarPendientes(true); }, 120000);
 
+/* ======================= Registro de soporte =======================
+   Cada evento (app, entrevista, pantalla, GPS, micrófono y audio, envíos, errores) se guarda en el teléfono
+   (IndexedDB, almacén "registro"): últimos 7 días o 5.000 eventos. Sin respuestas: solo nombres de preguntas.
+   Los errores se suben solos a la hoja "<datos>-errores" de la encuesta; el archivo completo se envía o descarga
+   desde el menú (☰ o ⋮): «Enviar archivo de soporte» (carpeta de Drive) o «Descargar archivo de soporte». */
+var REG = { buf: [], n: 0, t: null, dias: 7, max: 5000 };
+function preguntaActual() {
+  try { if (S && PAGINAS[S.pagina]) { var it = PAGINAS[S.pagina].items || []; for (var k = 0; k < it.length; k++) { var q = Q[it[k]]; if (q && q.name && q.type !== 'begin_group') return q.name; } } } catch (e) {}
+  return '';
+}
+/** tipo: APP · ENTREV · PANT · GPS · PERMISO · AUDIO · ENVÍO · SERVIDOR · RED · ERROR. niv: I (info), W (aviso), E (error). */
+function reg(tipo, txt, niv) {
+  try {
+    var t = Date.now();
+    REG.buf.push({ clave: t + '-' + (++REG.n), t: t, tipo: tipo, txt: String(txt == null ? '' : txt).slice(0, 500), niv: niv || 'I',
+                   enc: CODIGO || '', u: S && S.uuid ? String(S.uuid).slice(0, 8) : '', p: S ? preguntaActual() : '', sub: 0 });
+    clearTimeout(REG.t); REG.t = setTimeout(guardarRegistro, 2500);
+  } catch (e) {}
+}
+function guardarRegistro() {
+  var l = REG.buf; REG.buf = [];
+  if (!l.length) return Promise.resolve();
+  return IDB.op('registro', 'readwrite', function (st) { l.forEach(function (x) { st.put(x); }); return null; })
+    .catch(function () { REG.buf = l.concat(REG.buf).slice(-500); });     /* sin IndexedDB: queda en memoria */
+}
+function leerRegistro() {
+  return guardarRegistro().then(function () { return IDB.todos('registro'); }).catch(function () { return []; })
+    .then(function (l) { return (l || []).concat(REG.buf).sort(function (a, b) { return a.t - b.t || (a.clave < b.clave ? -1 : 1); }); });
+}
+function limpiarRegistro() {
+  IDB.todos('registro').then(function (l) {
+    l = (l || []).sort(function (a, b) { return a.t - b.t; });
+    var limite = Date.now() - REG.dias * 864e5, sobran = Math.max(0, l.length - REG.max);
+    var borrar = l.filter(function (x, i) { return i < sobran || x.t < limite; });
+    if (!borrar.length) return;
+    return IDB.op('registro', 'readwrite', function (st) { borrar.forEach(function (x) { st.delete(x.clave); }); return null; });
+  }).catch(function () {});
+}
+function horaReg(t) { var d = new Date(t); return dos(d.getDate()) + '/' + dos(d.getMonth() + 1) + ' ' + dos(d.getHours()) + ':' + dos(d.getMinutes()) + ':' + dos(d.getSeconds()); }
+function esErrorDeRed(m) { return /fetch|network|red|conexi|offline|Failed|NetworkError|Load failed|timed? ?out/i.test(String(m || '')); }
+
+/** Sube los errores nuevos de esta encuesta a la hoja "<datos>-errores" (no en CAWI). */
+var SUBIENDO_ERR = false;
+function subirErrores() {
+  if (SUBIENDO_ERR || CAWI || !CODIGO || !DEF || (REQ_LOGIN && !SESION) || navigator.onLine === false) return Promise.resolve();
+  SUBIENDO_ERR = true;
+  var cod = CODIGO;
+  return leerRegistro().then(function (l) {
+    var nuevos = l.filter(function (x) { return x.niv === 'E' && !x.sub && x.enc === cod; }).slice(-200);
+    if (!nuevos.length) return;
+    return llamar('reportarErrores', {
+      usuario: SESION ? SESION.usuario : '', token: SESION ? SESION.token : '', dispositivo: codigoDispositivo(),
+      equipo: EQUIPO, appVersion: VERSION_WEB, version: DEF.settings.version || '',
+      errores: nuevos.map(function (x) { return { id: codigoDispositivo() + '-' + x.clave, t: fechaHora(new Date(x.t)), tipo: x.tipo, txt: x.txt, u: x.u, p: x.p }; })
+    }).then(function () {
+      nuevos.forEach(function (x) { x.sub = 1; });
+      return IDB.op('registro', 'readwrite', function (st) { nuevos.forEach(function (x) { st.put(x); }); return null; });
+    });
+  }).catch(function () {}).then(function () { SUBIENDO_ERR = false; });
+}
+
+/** Texto del archivo de soporte: encabezado con el teléfono, resumen de errores y registro. */
+function armarSoporte() {
+  var ses = SESION || LS.get(K_SES, null) || {};
+  var info = { pend: [], pausas: 0 };
+  try {
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (k.indexOf('fc_pend_') === 0) { var n = (LS.get(k, []) || []).length; if (n) info.pend.push(k.slice(8) + ': ' + n); }
+      if (k.indexOf('fc_pausa_') === 0) info.pausas += Object.keys(LS.get(k, {}) || {}).length;
+    }
+  } catch (e) {}
+  var bat = navigator.getBattery ? navigator.getBattery().then(function (b) { return Math.round(b.level * 100) + '% (' + (b.charging ? 'cargando' : 'descargando') + ')'; }).catch(function () { return '?'; }) : Promise.resolve('?');
+  var esp = navigator.storage && navigator.storage.estimate ? navigator.storage.estimate().catch(function () { return {}; }) : Promise.resolve({});
+  var pers = navigator.storage && navigator.storage.persisted ? navigator.storage.persisted().catch(function () { return null; }) : Promise.resolve(null);
+  var mb = function (x) { return x ? (x / 1048576).toFixed(1) + ' MB' : '?'; };
+  return Promise.all([bat, esp, pers, estadosPermisos().catch(function () { return {}; }), IDB.todos().catch(function () { return []; }), leerRegistro()])
+    .then(function (r) {
+      var c = navigator.connection || {}, l = r[5], st = r[3] || {};
+      var permiso = function (x) { return { granted: 'sí', denied: 'BLOQUEADO', prompt: 'sin preguntar' }[x] || (x || '?'); };
+      var cab = [
+        'FORM COLLECT · ARCHIVO DE SOPORTE',
+        'Encuestador: ' + (ses.usuario || '(sin sesión)') + (ses.nombre ? ' (' + ses.nombre + ')' : '') + ' · Dispositivo: ' + codigoDispositivo() + ' · Generado: ' + fechaHora(new Date()),
+        'App ' + VERSION_WEB + (CODIGO ? ' · Encuesta ' + CODIGO + (DEF ? ' v' + (DEF.settings.version || '-') + ' (' + modalidad() + ')' : '') : ' · (lista de encuestas)'),
+        'Equipo: ' + [[EQUIPO.marca, EQUIPO.modelo].filter(Boolean).join(' '), EQUIPO.sistema, EQUIPO.navegador].filter(Boolean).join(' · '),
+        'Pantalla ' + screen.width + 'x' + screen.height + ' (x' + (window.devicePixelRatio || 1) + ') · Batería ' + r[0] +
+          ' · Conexión: ' + (navigator.onLine === false ? 'SIN CONEXIÓN' : (c.type || c.effectiveType || 'sí')),
+        'Permisos: Ubicación ' + permiso(st.gps) + ' · Micrófono ' + permiso(st.mic) + ' · Almacenamiento persistente: ' + (r[2] == null ? '?' : r[2] ? 'sí' : 'no') +
+          ' · Espacio usado ' + mb(r[1].usage) + ' de ' + mb(r[1].quota),
+        'Pendientes: ' + (info.pend.join(', ') || 'ninguna') + ' · Audios por subir: ' + ((r[4] || []).length + AUDIO_DIRECTO.length) + ' · En pausa: ' + info.pausas,
+        'Dirección: ' + location.href.split('#')[0].replace(/([?&]t=)[^&]+/, '$1…'), ''];
+      var errs = {};
+      l.filter(function (x) { return x.niv === 'E'; }).forEach(function (x) {
+        var k = x.tipo + ': ' + x.txt.replace(/\d+(\.\d+)?/g, '#').slice(0, 90);
+        var e = errs[k] = errs[k] || { n: 0, desde: x.t, hasta: x.t, tipo: x.tipo, txt: x.txt };
+        e.n++; e.hasta = x.t;
+      });
+      var res = Object.keys(errs).map(function (k) { return errs[k]; }).sort(function (a, b) { return b.n - a.n; });
+      cab.push('RESUMEN DE ERRORES (últimos ' + REG.dias + ' días)');
+      cab.push(res.length ? res.map(function (e) { return '  ' + String(e.n).padStart(4) + '  ' + e.tipo + ': ' + e.txt.slice(0, 120) + '  (' + horaReg(e.desde) + (e.n > 1 ? ' – ' + horaReg(e.hasta) : '') + ')'; }).join('\n') : '  (ninguno)');
+      cab.push('', 'REGISTRO (' + l.length + ' eventos)');
+      var cuerpo = l.map(function (x) {
+        return horaReg(x.t) + '  ' + (x.tipo + '       ').slice(0, 8) + ' ' + (x.tipo === 'ERROR' ? '' : x.niv === 'E' ? 'ERROR ' : x.niv === 'W' ? 'AVISO ' : '') + x.txt +
+          (x.enc || x.u || x.p ? '   [' + [x.enc, x.u, x.p].filter(Boolean).join(' · ') + ']' : '');
+      });
+      return cab.concat(cuerpo).join('\r\n');
+    });
+}
+function nombreSoporte() {
+  var ses = SESION || LS.get(K_SES, null) || {};
+  return 'soporte_' + String(ses.usuario || 'sin_usuario').replace(/[^\w-]+/g, '_') + '_' + codigoDispositivo() + '_' +
+    fechaHora(new Date()).replace(/[: ]/g, '-').slice(0, 16) + '.txt';
+}
+function descargarSoporte() {
+  reg('APP', 'Descargó el archivo de soporte');
+  armarSoporte().then(function (txt) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\uFEFF' + txt], { type: 'text/plain;charset=utf-8' }));
+    a.download = nombreSoporte();
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  });
+}
+function enviarSoporte() {
+  var ses = SESION || LS.get(K_SES, null) || {};
+  reg('APP', 'Envió el archivo de soporte');
+  toast('Enviando archivo de soporte…', 3000);
+  armarSoporte().then(function (txt) {
+    return llamar('subirSoporte', { usuario: ses.usuario || '', token: ses.token || '', dispositivo: codigoDispositivo(), nombre: nombreSoporte(), texto: txt });
+  }).then(function (r) { toast('✓ Archivo de soporte enviado (' + (r && r.nombre || '') + ').', 5000); },
+          function (e) { toast('No se pudo enviar (' + (e.message || e) + '). Use «Descargar archivo de soporte» y envíelo por WhatsApp.', 7000); });
+}
+function botonesSoporte() {
+  return '<div class="msec">Soporte</div><button id="mSopEnv">Enviar archivo de soporte</button><button id="mSopDesc">Descargar archivo de soporte</button>';
+}
+function conectarSoporte() {
+  if ($('mSopEnv')) $('mSopEnv').onclick = function () { cerrarMenu(); enviarSoporte(); };
+  if ($('mSopDesc')) $('mSopDesc').onclick = function () { cerrarMenu(); descargarSoporte(); };
+}
+
+/* ---------- Lo que se registra ---------- */
+(function () {
+  var NOMBRES = { obtenerFormulario: 'Descargar formulario', ingresar: 'Ingreso', misEncuestas: 'Lista de encuestas', verificarAcceso: 'Verificar acceso',
+    enviarRegistro: 'Enviar entrevista', subirAudio: 'Subir audio', historialEncuestador: 'Historial', resumenEncuestador: 'Resumen',
+    reportarEncuestador: 'Reporte al supervisor', abrirTicket: 'Abrir ticket', subirSoporte: 'Enviar soporte' };
+  var _llamar = llamar;
+  llamar = function (fn) {
+    var args = arguments, t0 = Date.now();
+    if (fn === 'reportarErrores') return _llamar.apply(null, args);
+    return _llamar.apply(null, args).then(function (r) {
+      var seg = ((Date.now() - t0) / 1000).toFixed(1) + ' s';
+      if (fn === 'enviarRegistro') reg('ENVÍO', 'OK entrevista ' + String(args[1] && args[1].uuid || '').slice(0, 8) + ' → ID ' + (r && r.id || '?') + (r && r.duplicado ? ' (ya estaba)' : '') + ' · ' + seg);
+      else if (fn === 'subirAudio') reg('AUDIO', 'Subido ' + (args[1] && args[1].pregunta || 'toda') + ' parte ' + (args[1] && args[1].parte || 1) + ' · ' + Math.round(((args[1] && args[1].b64 || '').length * 0.75) / 1024) + ' KB · ' + seg);
+      else if (fn === 'obtenerFormulario') reg('APP', 'Formulario descargado v' + (r && r.def && r.def.settings && r.def.settings.version || '?') + ' · ' + seg);
+      else if (fn === 'ingresar') reg('APP', r && r.ok ? 'Ingresó ' + r.usuario : 'Ingreso rechazado: ' + (r && r.mensaje || ''), r && r.ok ? 'I' : 'W');
+      return r;
+    }, function (e) {
+      var m = String((e && e.message) || e), red = esErrorDeRed(m);
+      reg(fn === 'enviarRegistro' || fn === 'subirAudio' ? 'ENVÍO' : 'SERVIDOR', (NOMBRES[fn] || fn) + (red ? ': sin conexión (' + m + ')' : ': ' + m), red ? 'W' : 'E');
+      throw e;
+    });
+  };
+  var _set = LS.set;
+  LS.set = function (k, v) { var ok = _set(k, v); if (!ok && k !== 'fc_equipo') reg('ERROR', 'No se pudo guardar en el teléfono (almacenamiento lleno o bloqueado): ' + k, 'E'); return ok; };
+  var _mostrar = mostrarPagina;
+  mostrarPagina = function (i, dir) {
+    var antes = S ? S.pagina : null, r = _mostrar.apply(this, arguments);
+    if (S && S.pagina !== antes) reg('PANT', (dir < 0 ? '← Anterior a ' : '') + (preguntaActual() || 'pantalla ' + (S.pagina + 1)));
+    return r;
+  };
+  var _nueva = nuevaEncuesta;
+  nuevaEncuesta = function () { var r = _nueva.apply(this, arguments); if (S) reg('ENTREV', 'Nueva entrevista ' + String(S.uuid).slice(0, 8) + ' (' + modalidad() + ')'); return r; };
+  var _cont = continuarEntrevista;
+  continuarEntrevista = function (uuid) { var r = _cont.apply(this, arguments); if (S) reg('ENTREV', 'Continúa entrevista ' + String(uuid).slice(0, 8) + ' en ' + (preguntaActual() || 'pantalla ' + ((S.pagina || 0) + 1))); return r; };
+  var _fin = finalizar2;
+  finalizar2 = function (estado) { var u = S ? String(S.uuid).slice(0, 8) : '', p = preguntaActual(); reg('ENTREV', 'Terminada ' + u + ' · ' + (estado || 'completa') + (p ? ' (última pantalla ' + p + ')' : '')); return _fin.apply(this, arguments); };
+  var _guardaAud = guardarAudioLocal;
+  guardarAudioLocal = function (a) { if (a) reg('AUDIO', 'Guardado ' + (a.pregunta || 'toda la entrevista') + ' parte ' + a.parte + ' · ' + Math.round(a.blob.size / 1024) + ' KB · ' + a.mime); return _guardaAud.apply(this, arguments); };
+  var _pGPS = permisoGPS, _pMic = permisoMicrofono;
+  permisoGPS = function () { return _pGPS.apply(this, arguments).then(function (m) { reg('PERMISO', m ? 'Ubicación: ' + m : 'Ubicación concedida', m ? 'E' : 'I'); return m; }); };
+  permisoMicrofono = function () { return _pMic.apply(this, arguments).then(function (m) { reg('PERMISO', m ? 'Micrófono: ' + m : 'Micrófono concedido', m ? 'E' : 'I'); return m; }); };
+  var _anotar = anotarEntrevista;
+  anotarEntrevista = function (uuid, datos) { if (datos && datos.estado === 'descartada') reg('ENTREV', 'Descartada ' + String(uuid).slice(0, 8)); return _anotar.apply(this, arguments); };
+  window.addEventListener('error', function (e) { reg('ERROR', (e.message || 'error') + (e.filename ? ' (línea ' + e.lineno + ')' : '') + ' · pantalla ' + PANT, 'E'); });
+  window.addEventListener('unhandledrejection', function (e) { var m = e.reason && (e.reason.message || e.reason); if (!esErrorDeRed(m)) reg('ERROR', 'Promesa: ' + m + ' · pantalla ' + PANT, 'E'); });
+  window.addEventListener('online', function () { reg('RED', 'Con conexión'); });
+  window.addEventListener('offline', function () { reg('RED', 'Sin conexión', 'W'); });
+  document.addEventListener('visibilitychange', function () {
+    reg('APP', document.hidden ? 'Pasó a segundo plano' + (S ? ' (entrevista en curso)' : '') : 'Volvió a la app');
+    if (document.hidden) guardarRegistro();
+  });
+  window.addEventListener('pagehide', function () { guardarRegistro(); });
+  reg('APP', 'Abrió la app ' + VERSION_WEB + ' · ' + [[EQUIPO.marca, EQUIPO.modelo].filter(Boolean).join(' '), EQUIPO.sistema, EQUIPO.navegador].filter(Boolean).join(' · ') +
+             (navigator.onLine === false ? ' · SIN CONEXIÓN' : ''));
+  setTimeout(limpiarRegistro, 5000);
+})();
+
 /* ======================= GPS ======================= */
 function capturarGPS(ok, mal) {
-  if (!navigator.geolocation) { mal('Este navegador no permite obtener la ubicación'); return; }
+  if (!navigator.geolocation) { reg('GPS', 'Este navegador no permite obtener la ubicación', 'E'); mal('Este navegador no permite obtener la ubicación'); return; }
+  var t0 = Date.now();
   navigator.geolocation.getCurrentPosition(function (pos) {
     var c = pos.coords;
+    reg('GPS', 'OK ±' + Math.round(c.accuracy) + ' m en ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s');
     ok({ lat: Math.round(c.latitude * 1e7) / 1e7, lon: Math.round(c.longitude * 1e7) / 1e7,
          alt: c.altitude == null ? 0 : Math.round(c.altitude * 10) / 10, acc: Math.round(c.accuracy * 10) / 10 });
   }, function (e) {
+    reg('GPS', (e.code === 1 ? 'Permiso de ubicación denegado' : e.code === 2 ? 'Ubicación no disponible (¿ubicación del teléfono apagada o sin señal?)' :
+               e.code === 3 ? 'Tiempo agotado sin señal de GPS' : 'Error') + (e.message ? ' · ' + e.message : '') + ' · ' + ((Date.now() - t0) / 1000).toFixed(0) + ' s', 'E');
     mal(e.code === 1 ? 'Permiso de ubicación denegado. Actívelo en el navegador.' : 'No se pudo obtener la ubicación (' + e.message + ')');
   }, { enableHighAccuracy: true, timeout: 30000, maximumAge: 0 });
 }
