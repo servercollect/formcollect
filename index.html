@@ -31,6 +31,26 @@
   .barra { height:4px; background:rgba(255,255,255,.25); margin-top:8px; border-radius:2px; overflow:hidden; }
   .barra div { height:100%; background:#fff; width:0; transition:width .2s; }
   main { max-width:720px; margin:0 auto; padding:14px 12px 110px; }
+  /* ===== Inicio de sesión (v0.8.2): pantalla propia, sin la barra verde ===== */
+  body:has(#loginFC) header { display:none; }
+  body:has(#loginFC) main { padding-top:0; }
+  #loginFC { max-width:380px; margin:0 auto; padding:9vh 10px 30px; text-align:center; }
+  #loginFC .marca { display:flex; align-items:center; justify-content:center; gap:12px; }
+  #loginFC .marca img { width:58px; height:58px; border-radius:12px; }
+  #loginFC .marca .nom { font-size:40px; line-height:1; letter-spacing:-1px; color:#5d6b7a; font-weight:300; }
+  #loginFC .marca .nom b { color:var(--cab); font-weight:700; }
+  #loginFC .lema { color:#5d6b7a; font-size:17px; letter-spacing:1.5px; margin:10px 0 44px; }
+  #loginFC .campo { position:relative; margin-bottom:22px; }
+  #loginFC .campo input { width:100%; font-size:19px; padding:17px 16px 15px; border:0; border-bottom:2px solid var(--cab);
+    border-radius:6px 6px 0 0; background:#ececec; color:#333; outline:none; }
+  #loginFC .campo input::placeholder { color:#888; }
+  #loginFC .campo input:focus { border-bottom-color:var(--pri); background:#e6e6e6; }
+  #loginFC .campo input:focus::placeholder { color:var(--cab); }
+  #loginFC .campo.clave input { padding-right:52px; }
+  #loginFC .err-msg { text-align:left; min-height:20px; margin:-8px 2px 10px; }
+  #loginFC .btn.ancho { font-size:18px; padding:14px; border-radius:6px; background:var(--cab); }
+  #loginFC .ver { margin-top:26px; color:#9aa5b1; font-size:12px; }
+
   .card { background:#fff; border:1px solid var(--borde); border-radius:10px; padding:14px; margin-bottom:12px; }
   .grupo-tit { font-size:18px; font-weight:600; color:var(--pri2); margin:2px 2px 10px; }
   .grupo-tit.chico { font-size:14px; text-transform:none; color:var(--suave); }
@@ -127,7 +147,8 @@
   .pie { color:var(--suave); font-size:12px; margin-top:18px; }
   /* ===== v0.7: lista de encuestas y pantalla de la encuesta (estilo hoja) ===== */
   :root { --lima:#8CBF26; --azul:#1F9BD7; --naranja:#F0960E; --azulcab:#4A90C8; }
-  .hoja { background:#fff; margin:0 -12px; padding:14px 14px 20px; min-height:calc(100vh - 70px); }
+  .hoja { background:#fff; margin:0 -12px; padding:14px 14px 20px; min-height:calc(100vh - 70px); min-height:calc(100dvh - var(--hcab, 70px)); }
+  main:has(> .hoja) { padding-bottom:0; }     /* lista y pantalla de la encuesta: la hoja blanca llena justo la pantalla, sin moverse */
   .lista-top { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
   .lista-usr { color:var(--suave); font-size:13px; }
   .btn-kebab { background:var(--lima); color:#333; border:0; width:44px; height:44px; display:flex; align-items:center; justify-content:center; cursor:pointer; flex:none; }
@@ -540,7 +561,7 @@ function toast(m, ms) { var t = $('toast'); t.textContent = m; t.style.display =
 var EN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
 var API = '', CODIGO = '';
 var ENLACE_P = '', TICKET = '', ACCESO_ENC = '';   // enlace directo ?p=CODIGO&t=TICKET (encuestas CAWI)
-var VERSION_WEB = '0.8.0 · 18/12/2026';
+var VERSION_WEB = '0.8.3 · 18/12/2026';
 // Estados como en SurveyToGo. La app pone: Requiere Aprobación (terminada), Incompleta, Incidencias / Sin Entrevista
 // y No válida (TIPOREG 3, 4, 5 o 6). En la oficina se cambian en la hoja a Aprobada, Inicialmente Aprobada o Cancelada.
 var ESTADO_REQUIERE = 'Requiere Aprobación', ESTADO_INCOMPLETA = 'Incompleta', ESTADO_NO_VALIDA = 'No válida';
@@ -971,7 +992,7 @@ function pantallaElegir() {
           (ses ? '' : '<button class="btn ancho" id="eIngresar" style="margin-top:12px">Iniciar sesión</button>') +
           '<div class="hint centro" style="margin:18px 0 0;font-size:12px">Form Collect · versión ' + VERSION_WEB.split(' · ')[0] + '</div></div>';
   $('main').innerHTML = h; AVISO_LISTA = '';
-  pintarListaEncuestas(ses);
+  pintarListaEncuestas(ses); ajustarAltoCab();
   if ($('eIngresar')) $('eIngresar').onclick = function () { pantallaLogin(); };
   if (ses) {     // actualiza la lista con el servidor (sin señal se queda la guardada)
     llamar('misEncuestas', ses.usuario, ses.token).then(function (r) {
@@ -981,6 +1002,12 @@ function pantallaElegir() {
     }).catch(function () {});
   }
 }
+/* Alto real de la barra verde, para que la hoja blanca llene la pantalla exacta (sin quedar más alta y moverse) */
+function ajustarAltoCab() {
+  var h = document.querySelector('header');
+  if (h) document.documentElement.style.setProperty('--hcab', h.offsetHeight + 'px');
+}
+window.addEventListener('resize', ajustarAltoCab);
 function pintarListaEncuestas(ses) {
   if (!$('eLista')) return;
   var l = ses ? LS.get('fc_asignadas', null) : null, h = '';
@@ -1337,13 +1364,17 @@ function pantallaLogin() {
   // Antes de ingresar no se muestra ninguna encuesta (aunque el enlace traiga ?p=)
   tituloApp();
   $('hEstado').textContent = ''; $('hUsuario').textContent = '';
+  var logo = ($('splash') && $('splash').querySelector('img')) ? $('splash').querySelector('img').src : 'icon-192.png';
   $('main').innerHTML =
-    '<div class="card"><div class="grupo-tit">Iniciar sesión</div>' +
-    '<div class="lbl">Usuario</div><input type="text" id="lUsr" autocomplete="username" autocapitalize="none"><br><br>' +
-    '<div class="lbl">Clave</div><div class="clave"><input type="password" id="lClave" autocomplete="current-password">' +
-    '<button type="button" id="lVer" class="ojo" aria-label="Mostrar clave" title="Mostrar clave">' + ICONO_OJO + '</button></div><br>' +
+    '<div id="loginFC">' +
+    '<div class="marca"><img src="' + logo + '" alt=""><div class="nom"><b>Form</b>Collect</div></div>' +
+    '<div class="lema">Recolección de encuestas</div>' +
+    '<div class="campo"><input type="text" id="lUsr" placeholder="Usuario" autocomplete="username" autocapitalize="none" spellcheck="false"></div>' +
+    '<div class="campo clave"><input type="password" id="lClave" placeholder="Contraseña" autocomplete="current-password">' +
+    '<button type="button" id="lVer" class="ojo" aria-label="Mostrar clave" title="Mostrar clave">' + ICONO_OJO + '</button></div>' +
     '<div class="err-msg" id="lErr" style="display:block"></div>' +
-    '<button class="btn ancho" id="lBtn">Entrar</button></div>';
+    '<button class="btn ancho" id="lBtn">Entrar</button>' +
+    '<div class="ver">versión ' + esc(String(VERSION_WEB).split(' ')[0]) + '</div></div>';
   $('lBtn').onclick = function () {
     var b = this; b.disabled = true; $('lErr').textContent = '';
     llamar('ingresar', $('lUsr').value, $('lClave').value).then(function (r) {
@@ -1438,7 +1469,7 @@ function pantallaInicio() {
       '<button data-t="pend">Pendientes subir</button><button data-t="pausa">En Pausa</button>' +
       '<button data-t="hist">Historial</button><button data-t="aud">Auditoría</button></div>' +
     '<div id="iLista"></div></div>';
-  $('main').innerHTML = h;
+  $('main').innerHTML = h; ajustarAltoCab();
   if ($('iNueva')) $('iNueva').onclick = function () { nuevaEncuesta(); };
   Array.prototype.forEach.call(document.querySelectorAll('.tabs [data-t]'), function (b) {
     b.onclick = function () { TAB = b.getAttribute('data-t'); pintarPestana(); };
@@ -3195,10 +3226,13 @@ function enviarSoporte() {
   armarSoporte().then(function (txt) {
     return llamar('subirSoporte', { usuario: ses.usuario || '', token: ses.token || '', dispositivo: codigoDispositivo(), nombre: nombreSoporte(), texto: txt });
   }).then(function (r) { toast('✓ Archivo de soporte enviado (' + (r && r.nombre || '') + ').', 5000); },
-          function (e) { toast('No se pudo enviar (' + (e.message || e) + '). Use «Descargar archivo de soporte» y envíelo por WhatsApp.', 7000); });
+          function (e) { toast('No se pudo enviar (' + (e.message || e) + ').' + (SOPORTE_DESCARGA ? ' Use «Descargar archivo de soporte» y envíelo por WhatsApp.' : ' Intente de nuevo cuando tenga conexión.'), 7000); });
 }
+/* Descargar el archivo de soporte en el teléfono: oculto por ahora (poner true para mostrarlo en el menú) */
+var SOPORTE_DESCARGA = false;
 function botonesSoporte() {
-  return '<div class="msec">Soporte</div><button id="mSopEnv">Enviar archivo de soporte</button><button id="mSopDesc">Descargar archivo de soporte</button>';
+  return '<div class="msec">Soporte</div><button id="mSopEnv">Enviar archivo de soporte</button>' +
+    (SOPORTE_DESCARGA ? '<button id="mSopDesc">Descargar archivo de soporte</button>' : '');
 }
 function conectarSoporte() {
   if ($('mSopEnv')) $('mSopEnv').onclick = function () { cerrarMenu(); enviarSoporte(); };
