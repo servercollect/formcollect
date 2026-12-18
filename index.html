@@ -766,6 +766,18 @@ function guardia() {
     while (nivel < meta) { nivel++; history.pushState({ fc: nivel }, '', location.href); }
   } catch (e) {}
 }
+/** Pantalla que se abre desde la de la encuesta (Ver, Mis entrevistas): con el toque que la abrió se agrega
+ *  una entrada propia al historial. Así «atrás» vuelve a la encuesta sin gastar la entrada de la lista de
+ *  encuestas (si se gastaba, el segundo «atrás» cerraba la app). */
+function subpantalla() {
+  var conToque = !navigator.userActivation || navigator.userActivation.isActive;
+  if (!conToque) { guardia(); return; }
+  try {
+    if (EN_APPS_SCRIPT) { N_GUARDIAS++; google.script.history.push({ fc: N_GUARDIAS }); GUARDIA = true; return; }
+    var nivel = history.state && history.state.fc ? Number(history.state.fc) || 1 : 0;
+    history.pushState({ fc: nivel + 1 }, '', location.href);
+  } catch (e) {}
+}
 function alAtras() {
   GUARDIA = false; if (N_GUARDIAS > 0) N_GUARDIAS--;
   if (!$('menu').classList.contains('oculto')) { cerrarMenu(); guardia(); return; }
@@ -803,19 +815,16 @@ function pantallaElegir() {
   $('hEstado').textContent = ''; $('hBarra').firstElementChild.style.width = '0%';
   var ses = LS.get(K_SES, null);
   ponerUsuario(ses && ses.nombre);
+  iconoMenu(true);
+  if (ses) $('hMenu').classList.remove('oculto');       // ⋮ arriba, en la barra verde
   var h = '<div class="hoja">' +
-          '<div class="lista-top"><span class="lista-usr">' + (ses ? esc(ses.nombre || ses.usuario) + ' (' + esc(ses.usuario) + ')' : '') + '</span>' +
-          (ses ? '<button class="btn-kebab" id="eMenu" aria-label="Menú">' +
-                 '<svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><circle cx="12" cy="5" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="12" cy="19" r="2.2"/></svg></button>' : '') +
-          '</div>' +
           (AVISO_LISTA ? '<div class="err-msg" style="display:block">' + esc(AVISO_LISTA) + '</div>' : '') +
           '<div id="eLista"></div>' +
           (ses ? '' : '<button class="btn ancho" id="eIngresar" style="margin-top:12px">Iniciar sesión</button>') +
-          '<div class="hint centro" style="margin:18px 0 0;font-size:12px">Form Collect · versión ' + VERSION_WEB + '</div></div>';
+          '<div class="hint centro" style="margin:18px 0 0;font-size:12px">Form Collect · versión ' + VERSION_WEB.split(' · ')[0] + '</div></div>';
   $('main').innerHTML = h; AVISO_LISTA = '';
   pintarListaEncuestas(ses);
   if ($('eIngresar')) $('eIngresar').onclick = function () { pantallaLogin(); };
-  if ($('eMenu')) $('eMenu').onclick = function () { if ($('menu').classList.contains('oculto')) menuLista(); else cerrarMenu(); };
   if (ses) {     // actualiza la lista con el servidor (sin señal se queda la guardada)
     llamar('misEncuestas', ses.usuario, ses.token).then(function (r) {
       if (!$('eLista')) return;
@@ -1275,7 +1284,7 @@ function pantallaInicio() {
   Array.prototype.forEach.call(document.querySelectorAll('.tabs [data-t]'), function (b) {
     b.onclick = function () { TAB = b.getAttribute('data-t'); pintarPestana(); };
   });
-  $('hMenu').classList.remove('oculto');
+  iconoMenu(false); $('hMenu').classList.remove('oculto');
   HIST = LS.get(kHist(), null);
   if (HIST) HIST.sinSenal = true;
   refrescarInicio();
@@ -1438,7 +1447,7 @@ function verDelHistorial(uuid, id) {
 
 /** Respuestas de una entrevista, solo para leer. */
 function pantallaVer(rec, titulo) {
-  PANT = 'ver'; guardia();
+  PANT = 'ver'; subpantalla();
   $('hMenu').classList.add('oculto'); $('nav').classList.add('oculto');
   var guardadoS = S, guardadoREL = REL, filas = '';
   try {
@@ -1718,7 +1727,7 @@ $('hSalir').onclick = dialogoSalir;
 
 /* ======================= Mis entrevistas ======================= */
 function pantallaMisEntrevistas() {
-  PANT = 'mis'; guardia();
+  PANT = 'mis'; subpantalla();
   $('hMenu').classList.add('oculto'); $('nav').classList.add('oculto');
   logCompleto().then(function (log) {
     return contarAudios().then(function () { dibujarMisEntrevistas(log); reportarEstado(true); });
@@ -1906,7 +1915,14 @@ function abrirMenu() {
     cerrarSesionTotal();
   };
 }
-$('hMenu').onclick = function () { if ($('menu').classList.contains('oculto')) abrirMenu(); else cerrarMenu(); };
+$('hMenu').onclick = function () {
+  if (!$('menu').classList.contains('oculto')) { cerrarMenu(); return; }
+  if (PANT === 'elegir') menuLista(); else abrirMenu();
+};
+/** Ícono del botón de la barra verde: ⋮ en la lista de encuestas, ☰ dentro de una encuesta. */
+var ICONO_HAMB = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>';
+var ICONO_KEBAB = '<svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><circle cx="12" cy="5" r="2.3"/><circle cx="12" cy="12" r="2.3"/><circle cx="12" cy="19" r="2.3"/></svg>';
+function iconoMenu(kebab) { $('hMenu').innerHTML = kebab ? ICONO_KEBAB : ICONO_HAMB; }
 $('menuFondo').onclick = cerrarMenu;
 
 function nuevaEncuesta() {
