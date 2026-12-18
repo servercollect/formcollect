@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, interactive-widget=resizes-content">
 <meta name="theme-color" content="#86B62A">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.webmanifest">
@@ -11,6 +11,13 @@
 <script src="config.js"></script>
 <title>Form Collect</title>
 <style>
+  .tnum { display:grid; grid-template-columns:repeat(3, 1fr); gap:1px; background:#fff; border:1px solid #fff; margin-top:8px; border-radius:4px; overflow:hidden; }
+  .tnum button { background:var(--cab); color:#fff; border:0; font-size:19px; font-weight:600; height:46px; padding:0; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
+  .tnum button:active { background:var(--pri2); }
+  .tnum button:disabled { background:#a9c96a; cursor:default; }
+  .tnum .tnum-clr.ancho { grid-column:span 3; }
+  .tnum .tnum-clr { grid-column:span 2; font-size:16px; }
+  input.num-vis { font-size:20px; text-align:center; caret-color:transparent; background:#f6f7f8; }
   :root { --pri:#5B8C1E; --pri2:#4A7318; --cab:#86B62A; --fondo:#f3f5f7; --borde:#d5dbe1; --txt:#1d2733; --suave:#5d6b7a; --err:#c0392b; --ok:#2e7d32; }
   * { box-sizing:border-box; }
   body { margin:0; font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif; background:var(--fondo); color:var(--txt); font-size:16px; }
@@ -64,6 +71,7 @@
   .btn:disabled { opacity:.5; cursor:default; }
   .btn.sec { background:#fff; color:var(--pri); border:1px solid var(--pri); }
   .btn.peligro { background:#fff; color:var(--err); border:1px solid var(--err); }
+  .btn.gris { background:#E9E9E9; color:#555; border:1px solid #C8C8C8; font-weight:500; }
   .btn.ancho { width:100%; margin-bottom:10px; }
   footer { position:fixed; bottom:0; left:0; right:0; background:#fff; border-top:1px solid var(--borde); padding:10px 12px; display:flex; gap:10px; justify-content:space-between; z-index:5; }
   footer .btn { flex:1; max-width:340px; }
@@ -463,7 +471,7 @@ function toast(m, ms) { var t = $('toast'); t.textContent = m; t.style.display =
    - Versión web (GitHub Pages): POST a la URL /exec de la app web de Apps Script. */
 var EN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
 var API = '', CODIGO = '';
-var VERSION_WEB = '0.5.8 · 17/12/2026 23:00';
+var VERSION_WEB = '0.6.2 · 18/12/2026';
 // Estados como en SurveyToGo. La app pone: Requiere Aprobación (terminada), Incompleta, Incidencias / Sin Entrevista
 // y No válida (TIPOREG 3, 4, 5 o 6). En la oficina se cambian en la hoja a Aprobada, Inicialmente Aprobada o Cancelada.
 var ESTADO_REQUIERE = 'Requiere Aprobación', ESTADO_INCOMPLETA = 'Incompleta', ESTADO_NO_VALIDA = 'No válida';
@@ -648,6 +656,15 @@ function arrancar() {
    En la entrevista = Anterior (en la primera pantalla, el diálogo de salir); en otras pantallas = inicio de
    la encuesta; en el inicio de la encuesta = lista de encuestas. En la lista, atrás sale de la app. */
 var PANT = '', GUARDIA = false, AVISO_LISTA = '';
+/* Chrome (Android) se salta las entradas del historial puestas sin que la persona toque la pantalla: por eso, cuando hay
+   un toque, se dejan varias guardias de reserva (GUARDIAS) y así se puede pulsar atrás varias veces seguidas sin salir. */
+var GUARDIAS = 8; var N_GUARDIAS = 0;
+/* Entrevista retomada desde «En pausa» y todavía sin tocar: atrás vuelve al inicio y la deja en pausa como estaba. */
+var RECIEN_REANUDADA = false;
+document.addEventListener('pointerdown', function () { RECIEN_REANUDADA = false; }, true);
+document.addEventListener('keydown', function () { RECIEN_REANUDADA = false; }, true);
+/* Cada toque dentro de una encuesta repone las guardias del botón atrás (un toque sí cuenta para Chrome). */
+document.addEventListener('click', function () { if (CODIGO && PANT) guardia(); }, true);
 var LOGO = 'data:image/png;base64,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';
 /** Nombre del encuestador en la cabecera, con un ícono blanco (el emoji 👤 sale azul y no se ve). */
 function ponerUsuario(nombre) {
@@ -656,21 +673,50 @@ function ponerUsuario(nombre) {
 }
 /** Título de la cabecera con el logo: "Form Collect" o el nombre de la encuesta. */
 function tituloApp(texto) {
-  texto = texto || 'Form Collect';
-  $('hTitulo').innerHTML = '<img class="hlogo" src="' + LOGO + '" alt=""><span>' + esc(texto) + '</span>';
-  document.title = texto;
+  /* La cabecera dice siempre "Form Collect"; el nombre de la encuesta va en la tarjeta de inicio y en la pestaña del navegador. */
+  $('hTitulo').innerHTML = '<img class="hlogo" src="' + LOGO + '" alt=""><span>Form Collect</span>';
+  document.title = texto || 'Form Collect';
 }
+/* ======================= Teclado del celular =======================
+   Cuando se abre el teclado (preguntas de texto), la barra Anterior/Siguiente sube y queda justo encima de él,
+   como en SurveyToGo, y la pregunta que se está escribiendo se desplaza para que se vea. */
+(function () {
+  var vv = window.visualViewport;
+  if (!vv) return;
+  function ajustar() {
+    var nav = document.getElementById('nav'); if (!nav) return;
+    var tapado = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    nav.style.bottom = tapado > 60 ? tapado + 'px' : '0px';
+    document.body.style.paddingBottom = tapado > 60 ? (tapado + nav.offsetHeight + 10) + 'px' : '';
+    var a = document.activeElement;
+    if (tapado > 60 && a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !a.readOnly))) {
+      var r = a.getBoundingClientRect(), limite = vv.height + vv.offsetTop - nav.offsetHeight - 8;
+      if (r.bottom > limite) window.scrollBy(0, r.bottom - limite);
+    }
+  }
+  vv.addEventListener('resize', ajustar);
+  vv.addEventListener('scroll', ajustar);
+  document.addEventListener('focusin', function () { setTimeout(ajustar, 350); });
+})();
 function guardia() {
   try {
-    if (EN_APPS_SCRIPT) { if (!GUARDIA) { google.script.history.push({ fc: 1 }); GUARDIA = true; } return; }
-    if (!(history.state && history.state.fc)) history.pushState({ fc: 1 }, '', location.href);
+    if (EN_APPS_SCRIPT) {
+      var metaA = (!navigator.userActivation || navigator.userActivation.isActive) ? GUARDIAS : 1;
+      while (N_GUARDIAS < metaA) { N_GUARDIAS++; google.script.history.push({ fc: N_GUARDIAS }); }
+      GUARDIA = true; return;
+    }
+    var nivel = history.state && history.state.fc ? Number(history.state.fc) || 1 : 0;
+    var conToque = !navigator.userActivation || navigator.userActivation.isActive;
+    var meta = conToque ? GUARDIAS : 1;
+    while (nivel < meta) { nivel++; history.pushState({ fc: nivel }, '', location.href); }
   } catch (e) {}
 }
 function alAtras() {
-  GUARDIA = false;
+  GUARDIA = false; if (N_GUARDIAS > 0) N_GUARDIAS--;
   if (!$('menu').classList.contains('oculto')) { cerrarMenu(); guardia(); return; }
   if (S) {
     clearTimeout(_tAvance);
+    if (RECIEN_REANUDADA) { RECIEN_REANUDADA = false; volverAPausa(); guardia(); return; }
     if (!$('nav').classList.contains('oculto') && !$('btnAnt').disabled) $('btnAnt').click();
     else dialogoSalir();
     guardia(); return;
@@ -706,7 +752,7 @@ function pantallaElegir() {
           (ses ? '<div class="hint">' + esc(ses.nombre || ses.usuario) + ' (' + esc(ses.usuario) + ') · elija la encuesta en la que va a trabajar</div>' : '') +
           (AVISO_LISTA ? '<div class="err-msg" style="display:block">' + esc(AVISO_LISTA) + '</div>' : '') +
           '<div id="eLista"></div>' +
-          (ses ? '<button class="btn sec ancho" id="eSalir" style="margin-top:12px">Cerrar sesión</button>'
+          (ses ? '<button class="btn gris ancho" id="eSalir" style="margin-top:12px">Cerrar sesión</button>'
                : '<button class="btn ancho" id="eIngresar" style="margin-top:12px">Iniciar sesión</button>') +
           '<div class="hint centro" style="margin:10px 0 0;font-size:12px">Versión ' + VERSION_WEB + '</div></div>';
   $('main').innerHTML = h; AVISO_LISTA = '';
@@ -734,7 +780,7 @@ function pintarListaEncuestas(ses) {
   var ultimo = ''; try { ultimo = localStorage.getItem('fc_ultimo') || ''; } catch (e) {}
   if (l.length) h = l.map(function (e) {
     return '<button class="btn ' + (e.codigo === ultimo ? '' : 'sec ') + 'ancho" data-c="' + esc(e.codigo) + '">' +
-           esc(e.nombre || e.codigo) + ' <small>(' + esc(e.codigo) + ')</small></button>';
+           esc(e.codigo) + (e.nombre && e.nombre !== e.codigo ? ' · ' + esc(e.nombre) : '') + '</button>';
   }).join('');
   else h = '<div class="hint">' + (ses ? 'No tiene encuestas activas asignadas. Consulte con su supervisor.'
                                         : 'Inicie sesión para ver sus encuestas.') + '</div>';
@@ -1115,8 +1161,8 @@ function pantallaInicio() {
   var h = '';
   if (ERRORES.length) h += '<div class="error-box"><b>El XLSForm tiene errores:</b><br>' + ERRORES.map(esc).join('<br>') + '</div>';
   if (AVISOS.length) h += '<div class="aviso"><b>Avisos:</b><br>' + AVISOS.map(esc).join('<br>') + '</div>';
-  h += '<div class="card"><div class="grupo-tit">' + esc(DEF.settings.form_title) + '</div>' +
-    '<div class="hint">Encuesta ' + esc(CODIGO) + ' · versión ' + esc(DEF.settings.version || '-') + ' · ' + PAGINAS.length + ' pantallas</div>' +
+  h += '<div class="card"><div class="grupo-tit">' + esc(CODIGO) + ' · ' + esc(DEF.settings.form_title) + '</div>' +
+    '<div class="hint">Versión ' + esc(DEF.settings.version || '-') + '</div>' +
     '<button class="btn ancho" id="iNueva"' + (ERRORES.length ? ' disabled' : '') + '>Nueva entrevista</button>';
   h += '<button class="btn sec ancho" id="iEnv"' + (n ? '' : ' disabled') + '>Enviar pendientes (' + n + ')</button>';
   h += '</div>';
@@ -1265,6 +1311,13 @@ function continuarEntrevista(uuid) {
   aplicarRotacion(); PANT = 'entrevista'; guardia();
   if (modoAudio() === 'toda') iniciarAudio('');
   recalcular(); mostrarPagina(Math.min(S.pagina || 0, PAGINAS.length - 1), 1);
+  setTimeout(function () { RECIEN_REANUDADA = true; }, 0);       /* después del toque que la abrió */
+}
+/** Retomada por error: vuelve al inicio sin cambiar nada; la entrevista sigue en pausa. */
+function volverAPausa() {
+  if (!S) return;
+  marcarTiempo(null); guardarBorrador(); AUDIO_PEDIDO = null;
+  detenerAudio().then(guardarAudioLocal).then(function () { toast('La entrevista sigue en pausa.', 2500); pantallaInicio(); });
 }
 
 /* ======================= Salir de una entrevista en curso ======================= */
@@ -1789,10 +1842,11 @@ function dibujarControl(q) {
     case 'text':
       h = /multiline/.test(ap) ? '<textarea' + ro + '>' + esc(v) + '</textarea>' : '<input type="text"' + ro + ' value="' + esc(v) + '">';
       break;
-    case 'integer':
-      h = '<input type="number" step="1" inputmode="numeric"' + ro + ' value="' + esc(v) + '">'; break;
-    case 'decimal': case 'range':
-      h = '<input type="number" step="any" inputmode="decimal"' + ro + ' value="' + esc(v) + '">'; break;
+    case 'integer': case 'decimal': case 'range':
+      /* Teclado numérico propio en pantalla (como SurveyToGo): el teclado del celular no se abre y no tapa Anterior/Siguiente. */
+      h = '<input type="text" class="num-vis" readonly inputmode="none" autocomplete="off"' + ro + ' value="' + esc(v) + '">' +
+          (ro ? '' : tecladoNumerico(q.type !== 'integer'));
+      break;
     case 'date': h = '<input type="date"' + ro + ' value="' + esc(v) + '">'; break;
     case 'time': h = '<input type="time"' + ro + ' value="' + esc(v) + '">'; break;
     case 'datetime': h = '<input type="datetime-local"' + ro + ' value="' + esc(v) + '">'; break;
@@ -1836,6 +1890,16 @@ function dibujarControl(q) {
   conectarControl(q, cont);
 }
 
+/** Teclado numérico en pantalla. Con decimales lleva la tecla del punto. */
+function tecladoNumerico(conDecimal) {
+  /* Entero: la tecla ⌫ va junto al 0. Decimal: junto al 0 va el punto y ⌫ pasa a la fila de Borrar. */
+  var t = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '±', '0', conDecimal ? '.' : 'del'];
+  return '<div class="tnum">' + t.map(function (k) {
+    return '<button type="button" data-k="' + k + '"' + (k === 'del' ? ' title="Borrar el último número"' : '') + '>' +
+      (k === '±' ? '+/-' : k === 'del' ? '⌫' : k) + '</button>';
+  }).join('') + (conDecimal ? '<button type="button" data-k="del" title="Borrar el último número">⌫</button>' : '') +
+    '<button type="button" data-k="clr" class="tnum-clr' + (conDecimal ? '' : ' ancho') + '">Borrar</button></div>';
+}
 function textoGPS(v) {
   var g = String(v).split(/\s+/);
   return '✔ ' + Number(g[0]).toFixed(6) + ', ' + Number(g[1]).toFixed(6) + (g[3] ? ' (±' + Math.round(Number(g[3])) + ' m)' : '');
@@ -1900,6 +1964,36 @@ function conectarControl(q, cont) {
     guardarBorrador(); refrescarSuave();
   };
   inp.onchange = function () { cambiar(q, inp.value); };
+  var tn = cont.querySelector('.tnum');
+  if (!tn) return;
+  function tecla(k) {
+    var v = inp.value;
+    if (k === 'clr') v = '';
+    else if (k === 'del') v = v.slice(0, -1);
+    else if (k === '±') v = v.charAt(0) === '-' ? v.slice(1) : (v ? '-' + v : '-');
+    else if (k === '.') { if (v.indexOf('.') < 0) v = (v === '' || v === '-' ? v + '0' : v) + '.'; }
+    else v = (v === '0' ? '' : v === '-0' ? '-' : v) + k;
+    if (v.replace(/[^0-9]/g, '').length > 15) return;
+    inp.value = v;
+    if (esps.length) marcarEsp(null);
+    var el = $(idq(q)); if (el) el.classList.remove('con-error');
+    cambiar(q, v === '-' ? '' : v);
+  }
+  tn.addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-k]'); if (!b) return;
+    clearTimeout(_tAvance); tecla(b.getAttribute('data-k'));
+  });
+  /* En computadora también se puede escribir con el teclado físico. */
+  inp.addEventListener('keydown', function (e) {
+    var k = e.key;
+    if (/^[0-9]$/.test(k)) tecla(k);
+    else if (k === 'Backspace') tecla('del');
+    else if (k === 'Delete') tecla('clr');
+    else if ((k === '.' || k === ',') && tn.querySelector('[data-k="."]')) tecla('.');
+    else if (k === '-') tecla('±');
+    else return;
+    e.preventDefault();
+  });
 }
 
 /** Avance automático (settings: avance_automatico = yes): en una pantalla con una sola pregunta
