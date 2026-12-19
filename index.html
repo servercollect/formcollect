@@ -593,7 +593,7 @@ function toast(m, ms) { var t = $('toast'); t.textContent = m; t.style.display =
 var EN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
 var API = '', CODIGO = '';
 var ENLACE_P = '', TICKET = '', ACCESO_ENC = '';   // enlace directo ?p=CODIGO&t=TICKET (encuestas CAWI)
-var VERSION_WEB = '0.9.10 · 19/12/2026';
+var VERSION_WEB = '0.9.13 · 19/12/2026';
 // Estados como en SurveyToGo. La app pone: Requiere Aprobación (terminada), Incompleta, Incidencias / Sin Entrevista
 // y No válida (TIPOREG 3, 4, 5 o 6). En la oficina se cambian en la hoja a Aprobada, Inicialmente Aprobada o Cancelada.
 var ESTADO_REQUIERE = 'Requiere Aprobación', ESTADO_INCOMPLETA = 'Incompleta', ESTADO_NO_VALIDA = 'No válida';
@@ -1403,29 +1403,49 @@ function bucleDePregunta(n) {
   return null;
 }
 /** GPS ocultos del bucle: se toman al empezar cada vuelta (intento), no al iniciar la entrevista. */
-function gpsOcultosDeVuelta(b) {
-  var uuid = S.uuid, vuelta = estadoBucle(b).hist.length;
+/** GPS ocultos del intento (GPSCONTAC…). Al empezar la vuelta se pone una ubicación provisional; la definitiva se toma
+ *  cuando el encuestador responde la primera pantalla del intento y toca Siguiente (ya está en la casa), porque puede
+ *  abrir la entrevista antes de llegar y venir caminando. */
+function gpsOcultosDeVuelta(b, definitivo) {
+  if (!S || !esCampo()) return;
+  var uuid = S.uuid, vuelta = estadoBucle(b).hist.length, clave = b.q.name + '|' + vuelta;
+  S.gpsVueltaDef = S.gpsVueltaDef || {};
+  if (definitivo) { if (S.gpsVueltaDef[clave]) return; S.gpsVueltaDef[clave] = 1; }
   var ocultas = b.nombres.filter(function (n) {
     var q = porNombre[n];
-    return q && esOculta(q) && (S.valores[n] == null || S.valores[n] === '');
+    return q && esOculta(q) && (definitivo || S.valores[n] == null || S.valores[n] === '');
   });
-  if (!ocultas.length || !esCampo()) return;
+  if (!ocultas.length) return;
   // Una ubicación reciente se pone de una vez, por si el intento se cierra antes de que llegue la lectura nueva
-  var gr = gpsReciente(GPS_VUELTA_MAX_MS);
+  var gr = gpsReciente(definitivo ? 30 * 1000 : GPS_VUELTA_MAX_MS);
   if (gr) ocultas.forEach(function (n) { S.valores[n] = textoGpsValor(gr); });
   capturarGPSauto(function (p) {
     if (!S || S.uuid !== uuid) return;
+    if (!definitivo && S.gpsVueltaDef && S.gpsVueltaDef[clave]) return;   // ya se pidió la definitiva
     var e = estadoBucle(b);
-    if (e.hist.length === vuelta && e.dentro) {           // sigue en el mismo intento: lectura nueva
+    if (e.hist.length === vuelta && e.dentro) {           // sigue en el mismo intento
       ocultas.forEach(function (n) { S.valores[n] = textoGpsValor(p); });
-    } else if (e.hist[vuelta]) {                          // el intento ya se cerró: se completa en su foto si quedó vacío
+    } else if (e.hist[vuelta]) {                          // el intento ya se cerró: se escribe en su foto
       ocultas.forEach(function (n) {
         var vv = e.hist[vuelta].valores;
-        if (vv[n] == null || vv[n] === '') vv[n] = textoGpsValor(p);
+        if (definitivo || vv[n] == null || vv[n] === '') vv[n] = textoGpsValor(p);
       });
     } else return;
     guardarBorrador();
   }, function () {});
+}
+/** Al tocar Siguiente: GPS definitivo del intento y, sin bucle de intentos, el GPS automático (_lat/_lon). */
+function gpsAlAvanzar(desde) {
+  if (!S || !esCampo()) return;
+  var b = bucleDe(desde);
+  if (b) gpsOcultosDeVuelta(b, true);
+  if (DEF.settings.gps_automatico && !S.gpsAutoFijo && !primerBucle()) {
+    // el de la apertura puede ser del camino: se vuelve a tomar con la primera respuesta
+    S.gpsAutoFijo = true;
+    var uuid = S.uuid, gr = gpsReciente(30 * 1000);
+    if (gr) S.meta = gr;
+    capturarGPSauto(function (p) { if (S && S.uuid === uuid) { S.meta = p; guardarBorrador(); } }, function () {});
+  }
 }
 /* Última ubicación obtenida en este teléfono (sirve para intentos muy seguidos, donde el GPS no alcanza a responder). */
 var ULT_GPS = null, GPS_VUELTA_MAX_MS = 3 * 60 * 1000;
@@ -2170,7 +2190,10 @@ var REPORTE_T = null;
 function reportarEstado(ya) {
   if (!DEF || !CODIGO || CAWI || (REQ_LOGIN && !SESION)) return;
   clearTimeout(REPORTE_T);
+  var codReporte = CODIGO;
   REPORTE_T = setTimeout(function () {
+    // Si en esos segundos volvió a la lista (o cambió de encuesta), no se envía: iría sin código de encuesta
+    if (!DEF || CODIGO !== codReporte) return;
     var usuario = SESION ? SESION.usuario : '';
     logCompleto().then(function (log) {
       return IDB.todos().catch(function () { return []; }).then(function (l) {
@@ -2317,12 +2340,8 @@ function nuevaEncuesta() {
     else S.valores[q.name] = d;
   });
   if (DEF.settings.gps_automatico) capturarGPSauto(function (p) { if (S) { S.meta = p; guardarBorrador(); } }, function () {});
-  var uuidGps = S.uuid;
-  Q.filter(function (q) { return esOculta(q) && !bucleDePregunta(q.name); }).forEach(function (q) {
-    capturarGPSauto(function (p) {
-      if (S && S.uuid === uuidGps) { S.valores[q.name] = [p.lat, p.lon, p.alt || 0, p.acc].join(' '); guardarBorrador(); }
-    }, function () {});
-  });
+  /* Los GPS ocultos fuera del bucle (GPSOC1, GPSOC2…) ya no se toman al abrir: se toman al llegar a su lugar
+     (gpsOcultosAlcanzados), para que sean de la casa donde se hace la entrevista y no la del primer intento. */
   if (modoAudio() === 'toda') iniciarAudio('');
   recalcular();
   guardarBorrador();
@@ -2345,6 +2364,7 @@ function mostrarPagina(i, dir) {
   recalcular();
   while (i >= 0 && i < PAGINAS.length && !paginaVisible(i)) i += dir;
   if (i < 0) { i = 0; while (i < PAGINAS.length && !paginaVisible(i)) i++; }
+  if (S && typeof S.pagina === 'number' && S.pagina !== i && dir > 0) gpsAlAvanzar(S.pagina);
   if (S && typeof S.pagina === 'number' && S.pagina !== i && dir) {
     var aj = ajustarBucles(S.pagina, i, dir);
     if (aj && aj.limite) { pantallaLimiteBucle(aj.limite, aj.desde); return; }
@@ -2352,6 +2372,7 @@ function mostrarPagina(i, dir) {
   }
   if (i >= PAGINAS.length) { pantallaFinal(); return; }
   marcarAlcanzadas(Math.min.apply(null, PAGINAS[i].items)); recalcular();
+  gpsOcultosAlcanzados(Math.min.apply(null, PAGINAS[i].items) + 1);
   S.pagina = i; marcarTiempo(i); anotarLlegada(i); guardarBorrador();
   var p = PAGINAS[i];
   var h = '';
@@ -2832,6 +2853,7 @@ function pantallaFinal() {
     if (malo) { mostrarPagina(i, 1); setTimeout(function () { validarPagina(S.pagina); }, 50); toast('Hay una respuesta pendiente o inválida'); return; }
   }
   marcarAlcanzadas(Q.length); recalcular();                     // horas ocultas del final (HORAFINOC…)
+  gpsOcultosAlcanzados(Q.length);                               // GPS ocultos del final (GPSOC2…)
   S.pagina = PAGINAS.length; marcarTiempo('rev'); guardarBorrador();
   $('hSalir').classList.toggle('oculto', !!CAWI);
   audioSegunPagina(null);
@@ -2870,7 +2892,40 @@ function pantallaFinal() {
 
 /** ¿La entrevista ya llegó a las preguntas? (pasó el bucle de intentos, si el cuestionario lo tiene) */
 function primerBucle() { var b = null; Object.keys(BUCLES).forEach(function (k) { if (!b || BUCLES[k].primera < b.primera) b = BUCLES[k]; }); return b; }
-function anotarLlegada(i) { var b = primerBucle(); if (S && (!b || i > b.ultima)) S.llegoPreguntas = true; }
+function anotarLlegada(i) {
+  var b = primerBucle(); if (!S) return;
+  var antes = !!S.llegoPreguntas;
+  if (!b || i > b.ultima) S.llegoPreguntas = true;
+  /* Con bucle de intentos, el GPS automático (_lat/_lon) se vuelve a tomar al pasar a las preguntas:
+     el de la apertura es de la casa del primer intento, no de la casa donde se hizo la entrevista. */
+  if (b && !antes && S.llegoPreguntas && DEF.settings.gps_automatico && esCampo()) {
+    var uuid = S.uuid, gr = gpsReciente(30 * 1000);
+    S.gpsAutoFijo = true;
+    if (gr) S.meta = gr;
+    capturarGPSauto(function (p) { if (S && S.uuid === uuid) { S.meta = p; guardarBorrador(); } }, function () {});
+  }
+}
+/** GPS ocultos fuera del bucle que la entrevista ya alcanzó (posición < hasta) y siguen vacíos: se piden ahora. */
+var GPS_PEDIDOS = {};
+function gpsOcultosAlcanzados(hasta) {
+  if (!S || !esCampo()) return;
+  var uuid = S.uuid;
+  for (var k = 0; k < Q.length && k < hasta; k++) {
+    var q = Q[k];
+    if (!esOculta(q) || bucleDePregunta(q.name) || REL[q.name] === false) continue;
+    if (S.valores[q.name] != null && S.valores[q.name] !== '') continue;
+    var clave = uuid + '|' + q.name;
+    if (GPS_PEDIDOS[clave]) continue;
+    GPS_PEDIDOS[clave] = 1;
+    (function (n) {
+      var gr = gpsReciente(60 * 1000);
+      if (gr) S.valores[n] = textoGpsValor(gr);          // una ubicación de hace menos de 1 minuto, mientras llega la nueva
+      capturarGPSauto(function (p) {
+        if (S && S.uuid === uuid) { S.valores[n] = textoGpsValor(p); guardarBorrador(); }
+      }, function () { delete GPS_PEDIDOS[uuid + '|' + n]; });
+    })(q.name);
+  }
+}
 
 function finalizar(estado) {
   estado = typeof estado === 'string' ? estado : 'completa';
@@ -2890,6 +2945,13 @@ function finalizar(estado) {
 function finalizar2(estado) {
   marcarTiempo(null);
   recalcular();
+  var gu = esCampo() ? gpsReciente(GPS_VUELTA_MAX_MS) : null;
+  if (gu) Q.forEach(function (q) {                     // GPS oculto que no alcanzó a llegar antes de guardar (GPSOC2…)
+    if (esOculta(q) && !bucleDePregunta(q.name) && REL[q.name] !== false && (S.valores[q.name] == null || S.valores[q.name] === '')) {
+      S.valores[q.name] = textoGpsValor(gu);
+      reg('GPS', q.name + ': sin lectura nueva al guardar, se usó la última ubicación', 'W');
+    }
+  });
   var valores = {};
   Q.forEach(function (q) { if (q.name) valores[q.name] = valor(q.name); });
   var fin = new Date();
