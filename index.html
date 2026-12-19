@@ -593,7 +593,7 @@ function toast(m, ms) { var t = $('toast'); t.textContent = m; t.style.display =
 var EN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
 var API = '', CODIGO = '';
 var ENLACE_P = '', TICKET = '', ACCESO_ENC = '';   // enlace directo ?p=CODIGO&t=TICKET (encuestas CAWI)
-var VERSION_WEB = '0.9.7 · 19/12/2026';
+var VERSION_WEB = '0.9.9 · 19/12/2026';
 // Estados como en SurveyToGo. La app pone: Requiere Aprobación (terminada), Incompleta, Incidencias / Sin Entrevista
 // y No válida (TIPOREG 3, 4, 5 o 6). En la oficina se cambian en la hoja a Aprobada, Inicialmente Aprobada o Cancelada.
 var ESTADO_REQUIERE = 'Requiere Aprobación', ESTADO_INCOMPLETA = 'Incompleta', ESTADO_NO_VALIDA = 'No válida';
@@ -1324,6 +1324,15 @@ function maxVueltas(b) {
 }
 function fotoVuelta(b, e) {
   var v = {};
+  // GPS oculto del intento que todavía no llegó (intentos muy seguidos): se usa la última ubicación del teléfono
+  var gu = gpsReciente(GPS_VUELTA_MAX_MS);
+  b.nombres.forEach(function (n) {
+    var q = porNombre[n];
+    if (gu && q && esOculta(q) && (S.valores[n] == null || S.valores[n] === '')) {
+      S.valores[n] = textoGpsValor(gu);
+      reg('GPS', 'Intento ' + (e.hist.length + 1) + ': sin lectura nueva, se usó la última ubicación (hace ' + Math.round((Date.now() - ULT_GPS.t) / 1000) + ' s)', 'W');
+    }
+  });
   b.nombres.forEach(function (n) { var x = valor(n); if (x !== '' && x != null) v[n] = x; });
   return { vuelta: e.hist.length + 1, fecha: fechaHora(new Date()), valores: v };
 }
@@ -1337,10 +1346,14 @@ function ajustarBucles(desde, hacia, dir) {
   if (dir > 0 && b && (hacia > b.ultima)) {
     // Se terminó una vuelta: se guarda y se decide si se repite
     var e = estadoBucle(b);
+    // Fecha / hora ocultas del bucle (once(today()), once(now()), p.ej. FECHACONTAC / HORACONTAC): la vuelta llegó
+    // a su final, así que se calculan ANTES de guardar la foto de la vuelta (antes quedaban vacías)
+    capturasDeVuelta(b, true); recalcular();
     e.hist.push(fotoVuelta(b, e));
     var salir = evalBool(b.q.salir_si, ctx(), false, b.q.name + '.salir_si');
     if (!salir && e.hist.length < maxVueltas(b)) {
       b.nombres.forEach(function (n) { delete S.valores[n]; });
+      capturasDeVuelta(b, false);                 // la vuelta nueva las vuelve a tomar cuando llegue a su lugar
       recalcular();
       var k = primeraVisible(b, b.primera, 1);
       if (k >= 0) { e.dentro = true; gpsOcultosDeVuelta(b); toast(etiquetaBucle(b) + ': vuelta ' + (e.hist.length + 1), 1800); return k; }
@@ -1375,6 +1388,15 @@ function ajustarBucles(desde, hacia, dir) {
   }
   return hacia;
 }
+/** Marca (o desmarca) como alcanzadas las fechas / horas ocultas de un bucle. */
+function capturasDeVuelta(b, alcanzadas) {
+  S.alcanzado = S.alcanzado || {};
+  b.nombres.forEach(function (n) {
+    var q = porNombre[n];
+    if (!q || q.type !== 'calculate' || !esCapturaAlPasar(q)) return;
+    if (alcanzadas) S.alcanzado[n] = 1; else delete S.alcanzado[n];
+  });
+}
 /** Bucle al que pertenece una pregunta (por nombre), o null. */
 function bucleDePregunta(n) {
   for (var k in BUCLES) if (BUCLES[k].nombres.indexOf(n) >= 0) return BUCLES[k];
@@ -1383,17 +1405,32 @@ function bucleDePregunta(n) {
 /** GPS ocultos del bucle: se toman al empezar cada vuelta (intento), no al iniciar la entrevista. */
 function gpsOcultosDeVuelta(b) {
   var uuid = S.uuid, vuelta = estadoBucle(b).hist.length;
-  b.nombres.forEach(function (n) {
+  var ocultas = b.nombres.filter(function (n) {
     var q = porNombre[n];
-    if (!q || !esOculta(q) || (S.valores[n] != null && S.valores[n] !== '')) return;
-    capturarGPSauto(function (p) {
-      // solo si sigue siendo la misma entrevista y la misma vuelta
-      if (S && S.uuid === uuid && estadoBucle(b).hist.length === vuelta && estadoBucle(b).dentro) {
-        S.valores[n] = [p.lat, p.lon, p.alt || 0, p.acc].join(' '); guardarBorrador();
-      }
-    }, function () {});
+    return q && esOculta(q) && (S.valores[n] == null || S.valores[n] === '');
   });
+  if (!ocultas.length || !esCampo()) return;
+  // Una ubicación reciente se pone de una vez, por si el intento se cierra antes de que llegue la lectura nueva
+  var gr = gpsReciente(GPS_VUELTA_MAX_MS);
+  if (gr) ocultas.forEach(function (n) { S.valores[n] = textoGpsValor(gr); });
+  capturarGPSauto(function (p) {
+    if (!S || S.uuid !== uuid) return;
+    var e = estadoBucle(b);
+    if (e.hist.length === vuelta && e.dentro) {           // sigue en el mismo intento: lectura nueva
+      ocultas.forEach(function (n) { S.valores[n] = textoGpsValor(p); });
+    } else if (e.hist[vuelta]) {                          // el intento ya se cerró: se completa en su foto si quedó vacío
+      ocultas.forEach(function (n) {
+        var vv = e.hist[vuelta].valores;
+        if (vv[n] == null || vv[n] === '') vv[n] = textoGpsValor(p);
+      });
+    } else return;
+    guardarBorrador();
+  }, function () {});
 }
+/* Última ubicación obtenida en este teléfono (sirve para intentos muy seguidos, donde el GPS no alcanza a responder). */
+var ULT_GPS = null, GPS_VUELTA_MAX_MS = 3 * 60 * 1000;
+function gpsReciente(maxMs) { return ULT_GPS && Date.now() - ULT_GPS.t <= maxMs ? ULT_GPS.p : null; }
+function textoGpsValor(p) { return [p.lat, p.lon, p.alt || 0, p.acc].join(' '); }
 function etiquetaBucle(b) { return b.q.label ? String(b.q.label).replace(/\*\*/g, '') : b.q.name; }
 /** Vueltas para guardar: las terminadas y, si quedó a medias, la actual. */
 function vueltasParaGuardar() {
@@ -3419,6 +3456,8 @@ function capturarGPS(ok, mal) {
   var t0 = Date.now();
   navigator.geolocation.getCurrentPosition(function (pos) {
     var c = pos.coords;
+    ULT_GPS = { t: Date.now(), p: { lat: Math.round(c.latitude * 1e7) / 1e7, lon: Math.round(c.longitude * 1e7) / 1e7,
+                                    alt: c.altitude == null ? 0 : Math.round(c.altitude * 10) / 10, acc: Math.round(c.accuracy * 10) / 10 } };
     reg('GPS', 'OK ±' + Math.round(c.accuracy) + ' m en ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s');
     ok({ lat: Math.round(c.latitude * 1e7) / 1e7, lon: Math.round(c.longitude * 1e7) / 1e7,
          alt: c.altitude == null ? 0 : Math.round(c.altitude * 10) / 10, acc: Math.round(c.accuracy * 10) / 10 });
