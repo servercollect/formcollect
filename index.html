@@ -171,7 +171,7 @@
   .enc-item:active { background:#F1F7E1; }
   .enc-tit { color:var(--pri); font-size:21px; font-weight:700; line-height:1.25; padding-bottom:3px; border-bottom:3px solid var(--lima); }
   .enc-tit .cod { margin-right:4px; }
-  .enc-ver { font-size:16px; color:#000; margin-top:4px; }
+  .enc-ver { font-size:18px; color:#000; margin-top:4px; }
   .enc-ver .pend { color:var(--naranja); font-weight:600; }
   .gris { color:#8a96a3; }
   .enc-cab { display:flex; align-items:center; justify-content:space-between; gap:10px; padding-bottom:10px; border-bottom:3px solid var(--lima); }
@@ -593,7 +593,7 @@ function toast(m, ms) { var t = $('toast'); t.textContent = m; t.style.display =
 var EN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
 var API = '', CODIGO = '';
 var ENLACE_P = '', TICKET = '', ACCESO_ENC = '';   // enlace directo ?p=CODIGO&t=TICKET (encuestas CAWI)
-var VERSION_WEB = '0.9.1 · 18/12/2026';
+var VERSION_WEB = '0.9.7 · 19/12/2026';
 // Estados como en SurveyToGo. La app pone: Requiere Aprobación (terminada), Incompleta, Incidencias / Sin Entrevista
 // y No válida (TIPOREG 3, 4, 5 o 6). En la oficina se cambian en la hoja a Aprobada, Inicialmente Aprobada o Cancelada.
 var ESTADO_REQUIERE = 'Requiere Aprobación', ESTADO_INCOMPLETA = 'Incompleta', ESTADO_NO_VALIDA = 'No válida';
@@ -968,7 +968,24 @@ function tituloApp(texto) {
   vv.addEventListener('scroll', ajustar);
   document.addEventListener('focusin', function () { setTimeout(ajustar, 350); });
 })();
+/* Botón atrás con CloseWatcher (Chrome 120+ en Android): atrapa el botón atrás sin usar el historial, así Chrome
+   no puede saltarse nada y la app no se cierra. Se mantiene uno solo mientras se está dentro de una encuesta; al
+   usarlo se crea otro. Las guardias del historial quedan solo para teléfonos que no tienen CloseWatcher. */
+var VIGIA = null;
+function vigiaActivo() {
+  if (typeof CloseWatcher !== 'function') return;
+  var debe = !!(CODIGO && PANT && !CAWI);
+  if (debe && !VIGIA) {
+    try {
+      VIGIA = new CloseWatcher();
+      VIGIA.onclose = function () { VIGIA = null; alAtras(); };
+    } catch (e) { VIGIA = null; }
+  } else if (!debe && VIGIA) {
+    var v = VIGIA; VIGIA = null; v.onclose = null; try { v.destroy(); } catch (e) {}
+  }
+}
 function guardia() {
+  vigiaActivo();
   try {
     if (EN_APPS_SCRIPT) {
       var metaA = (!navigator.userActivation || navigator.userActivation.isActive) ? GUARDIAS : 1;
@@ -987,6 +1004,7 @@ function guardia() {
 function subpantalla() {
   var conToque = !navigator.userActivation || navigator.userActivation.isActive;
   if (!conToque) { guardia(); return; }
+  vigiaActivo();
   try {
     if (EN_APPS_SCRIPT) { N_GUARDIAS++; google.script.history.push({ fc: N_GUARDIAS }); GUARDIA = true; return; }
     var nivel = history.state && history.state.fc ? Number(history.state.fc) || 1 : 0;
@@ -1016,14 +1034,14 @@ function volverALista() {
   if (S && !confirm('La entrevista en curso queda en pausa en este teléfono. ¿Volver a la lista de encuestas?')) { guardia(); return; }
   if (S) { try { guardarBorrador(); } catch (e) {} }
   if (typeof descartarAudio === 'function' && S) { try { descartarAudio(); } catch (e) {} }
-  CODIGO = ''; DEF = null; S = null; PANT = '';
+  CODIGO = ''; DEF = null; S = null; PANT = ''; vigiaActivo();
   try { localStorage.removeItem('fc_ultimo'); } catch (e) {}
   if (!EN_APPS_SCRIPT && history.replaceState) { try { history.replaceState(null, '', location.pathname); } catch (e) {} }
   if (LS.get(K_SES, null) || !REQ_LOGIN) pantallaElegir(); else pantallaLogin();
 }
 
 function pantallaElegir() {
-  PANT = 'elegir';
+  PANT = 'elegir'; vigiaActivo();
   $('hMenu').classList.add('oculto'); $('hSalir').classList.add('oculto'); cerrarMenu();
   $('nav').classList.add('oculto');
   tituloApp();
@@ -1082,7 +1100,7 @@ function pintarListaEncuestas(ses) {
 function cerrarSesionTotal() {
   borrarSesiones(); SESION = null; LOGIN_MSG = '';
   try { localStorage.removeItem('fc_asignadas'); } catch (e) {}
-  CODIGO = ''; DEF = null; S = null;
+  CODIGO = ''; DEF = null; S = null; PANT = ''; vigiaActivo();
   if (!EN_APPS_SCRIPT && history.replaceState) history.replaceState(null, '', location.pathname);
   pantallaLogin();
 }
@@ -1536,7 +1554,7 @@ function refrescarInicio() {
 function pintarTabla() {
   var cod = CODIGO;
   logCompleto().then(function (log) {
-    return contarAudios().then(function () { return log; });
+    return contarAudios().then(function () { if (PANT === 'inicio' && !S) cabecera(0); return log; });   // la barra verde con el conteo nuevo
   }).then(function (log) {
     if (cod !== CODIGO || !$('iTabla')) return;
     var c = { comp: [0, 0], inc: [0, 0], sin: [0, 0], desc: 0 };
@@ -1647,9 +1665,14 @@ function pintarPestana() {
     if (!HIST) h = '<div class="lista-vacia">Sin conexión. El historial se verá cuando haya señal.</div>';
     else if (!HIST.lista) h = '<div class="lista-vacia">El servidor todavía no tiene la versión con Historial. Avise a su supervisor.</div>';
     else {
-      h = tablaLista(cab, HIST.lista.map(function (x) {
-        return '<tr class="toca" data-h="' + esc(x.u) + '"><td>' + fechaCelda(x.f) + '</td><td>' + esc(x.d) + '</td><td class="id">' + esc(x.id) +
-          '</td><td class="' + claseEstado(x.e) + '">' + esc(estadoCorto(x.e, false)) + '</td><td>' + esc(tipoReg(x.t)) + '</td></tr>';
+      /* Historial: Fecha-ID-Seg-Conse-Estado-Tipo Reg. Seg y Conse solo si la encuesta tiene esas columnas. */
+      var conSeg = HIST.tieneSeg != null ? !!HIST.tieneSeg : HIST.lista.some(function (x) { return x.s; });
+      var conCon = HIST.tieneCon != null ? !!HIST.tieneCon : HIST.lista.some(function (x) { return x.c; });
+      var cabH = ['Fecha', 'ID'].concat(conSeg ? ['Seg'] : [], conCon ? ['Conse'] : [], ['Estado', 'Tipo Reg']);
+      h = tablaLista(cabH, HIST.lista.map(function (x) {
+        return '<tr class="toca" data-h="' + esc(x.u) + '" data-id="' + esc(x.id) + '"><td>' + fechaCelda(x.f) + '</td><td class="id">' + esc(x.id) + '</td>' +
+          (conSeg ? '<td>' + esc(x.s || '') + '</td>' : '') + (conCon ? '<td>' + esc(x.c || '') + '</td>' : '') +
+          '<td class="' + claseEstado(x.e) + '">' + esc(estadoCorto(x.e, false)) + '</td><td>' + esc(tipoReg(x.t)) + '</td></tr>';
       }), 'Todavía no hay entrevistas recibidas en el servidor.');
       h += '<div class="lista-nota">' + (HIST.total > HIST.lista.length ? 'Se muestran las ' + HIST.lista.length + ' más recientes de ' + HIST.total + '. ' : '') +
         (HIST.sinSenal ? 'Sin conexión: datos del ' + esc(fechaLista(HIST.cuando)) + '.' : 'Actualizado ' + esc(fechaLista(HIST.cuando)) + '.') + '</div>';
@@ -1667,7 +1690,7 @@ function pintarPestana() {
     };
   });
   Array.prototype.forEach.call(document.querySelectorAll('#iLista tr[data-h]'), function (tr) {
-    tr.onclick = function () { verDelHistorial(tr.getAttribute('data-h'), tr.children[2].textContent); };
+    tr.onclick = function () { verDelHistorial(tr.getAttribute('data-h'), tr.getAttribute('data-id') || ''); };
   });
 }
 
@@ -2211,7 +2234,7 @@ function abrirMenu() {
   if (EN_APPS_SCRIPT) h += '<button id="mMis">Mis entrevistas</button><button id="mOtra">Cambiar de encuesta</button>';
   h += '<div class="msec">Respaldo</div><div class="mnota" id="mNCopias">…</div>' +
        '<button id="mReenv" disabled>Reenviar entrevistas ya enviadas</button>' +
-       '<button id="mDesc">Descargar respaldo (archivo)</button>';
+       '<button id="mDesc" disabled>Descargar respaldo (archivo)</button>';
   h += botonesSoporte();
   if (REQ_LOGIN) h += '<div class="msec">Sesión' + (SESION && SESION.nombre ? ': ' + esc(SESION.nombre) : '') + '</div>' +
                       '<button id="mSalir" class="peligro">Cerrar sesión</button>';
@@ -2219,9 +2242,12 @@ function abrirMenu() {
   $('menu').classList.remove('oculto'); $('menuFondo').classList.remove('oculto');
   copiasEncuesta().then(function (l) {
     if (!$('mNCopias')) return;
-    $('mNCopias').textContent = l.length ? l.length + ' entrevista(s) enviada(s) en los últimos ' + DIAS_ENCUESTAS +
-      ' días (audios: ' + DIAS_AUDIOS + ' días). Reenviar no duplica nada.' : 'Todavía no hay entrevistas enviadas desde este teléfono.';
+    var np = pendientes().length;
+    $('mNCopias').textContent = (l.length ? l.length + ' entrevista(s) enviada(s) en los últimos ' + DIAS_ENCUESTAS +
+      ' días (audios: ' + DIAS_AUDIOS + ' días). Reenviar no duplica nada.' : 'Todavía no hay entrevistas enviadas desde este teléfono.') +
+      (np ? ' ' + np + ' por subir.' : '');
     $('mReenv').disabled = !l.length;
+    $('mDesc').disabled = !l.length && !np;     // el respaldo lleva las enviadas y las pendientes: sin ninguna, no hay nada que descargar
   });
   $('mReenv').onclick = function () {
     cerrarMenu();
@@ -2860,26 +2886,22 @@ function finalizar2(estado) {
   quitarDePausa(S.uuid);
   S = null; PANT = 'fin'; guardia();
   if (CAWI) { pantallaGraciasCawi(estado); return; }
-  $('nav').classList.add('oculto'); $('hSalir').classList.add('oculto');
-  $('main').innerHTML = '<div class="card centro"><div class="exito">' + (estado === ESTADO_INCIDENCIAS ? '✔ Registro guardado' : '✔ Entrevista guardada') +
-      '</div><p class="hint">Estado: <b>' + esc(estado) + '</b></p>' +
-    '<p class="hint" id="fEstado">Enviando…</p>' +
-    '<button class="btn ancho" id="fNueva">Nueva entrevista</button>' +
-    '<button class="btn sec ancho" id="fInicio">Ir al inicio</button></div>';
-  $('fNueva').onclick = nuevaEncuesta;
-  $('fInicio').onclick = pantallaInicio;
-  cabecera(0);
+  /* Sin pantalla intermedia: se vuelve directo a la pantalla de la encuesta (Ejecutar >>) y el envío sigue por detrás. */
+  var guardada = (estado === ESTADO_INCIDENCIAS ? '✔ Registro guardado' : '✔ Entrevista guardada') + ' (' + estado + '). Enviando…';
+  pantallaInicio();
+  toast(guardada, 3000);
   if (!LS.get(kPend(), null)) { // almacenamiento no disponible: enviar directo
-    llamar('enviarRegistro', conZona(rec)).then(function () { $('fEstado').textContent = 'Enviada ✔'; })
-      .catch(function (e) { $('fEstado').textContent = 'No se pudo enviar: ' + (e.message || e); });
+    llamar('enviarRegistro', conZona(rec)).then(function () { toast('Enviada al servidor ✔', 3000); refrescarInicio(); })
+      .catch(function (e) { toast('No se pudo enviar: ' + (e.message || e), 6000); });
     return;
   }
   enviarPendientes(true).then(function (r) {
-    var e = $('fEstado'); if (!e) return;
     var red = !r.error || /fetch|network|red|conexi|offline|Failed|NetworkError|Load failed/i.test(r.error);
-    e.textContent = !r.quedan ? 'Enviada al servidor ✔' :
+    toast(!r.quedan ? 'Enviada al servidor ✔' :
       (red ? 'Sin conexión: quedó guardada en este equipo (' + r.quedan + ' por enviar). Se enviará al recuperar la señal.'
-           : 'Quedó guardada en este equipo, pero el servidor la rechazó: ' + r.error + '. Avise a su supervisor.');
+           : 'Quedó guardada en este equipo, pero el servidor la rechazó: ' + r.error + '. Avise a su supervisor.'),
+      r.quedan ? 6000 : 3000);
+    refrescarInicio();
   });
 }
 
@@ -3059,10 +3081,18 @@ function subirAudios() {
   });
 }
 
+/** Audios por subir: solo los de entrevistas terminadas. Los de entrevistas en pausa (o en curso) no cuentan:
+ *  todavía no se pueden subir y se cuentan cuando la entrevista se termina. Tampoco los de descartadas. */
 function contarAudios() {
+  var log = LS.get(kLog(), {}), pausa = enPausa();
+  var cuenta = function (a) {
+    if (pausa[a.uuid] || (S && S.uuid === a.uuid)) return false;
+    return !(log[a.uuid] && log[a.uuid].estado === 'descartada');
+  };
+  var directos = AUDIO_DIRECTO.filter(cuenta).length;
   return IDB.todos().then(function (l) {
-    AUD_PEND = (l || []).filter(function (a) { return a.form === CODIGO; }).length + AUDIO_DIRECTO.length;
-  }).catch(function () { AUD_PEND = AUDIO_DIRECTO.length; });
+    AUD_PEND = (l || []).filter(function (a) { return a.form === CODIGO && cuenta(a); }).length + directos;
+  }).catch(function () { AUD_PEND = directos; });
 }
 
 /** IndexedDB: guarda los audios en el teléfono hasta que se suban (localStorage no alcanza). */

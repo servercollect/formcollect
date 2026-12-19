@@ -1,6 +1,6 @@
 /* Form Collect – service worker: guarda la app en el teléfono para abrirla sin señal.
    La página se busca primero en internet (así llegan las actualizaciones) y, si no hay señal, se usa la copia guardada. */
-const CACHE = 'formcollect07-202612190600';   // prefijo propio: puede convivir con la v0.6 en el mismo github.io
+const CACHE = 'formcollect07-202612191500';   // prefijo propio: puede convivir con la v0.6 en el mismo github.io
 const ARCHIVOS = ['./', './index.html', './config.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
