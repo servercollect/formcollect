@@ -228,6 +228,12 @@
   #menu.dlg button { border-bottom:0; color:#555; }
   #menu .mpie { text-align:right; padding:4px 8px 8px; }
   #menu .mpie button { display:inline-block; width:auto; font-weight:700; color:#333; padding:10px 12px; }
+  /* Avisos del respaldo: letra grande, fácil de leer en el teléfono */
+  #menu.dlg.grande { width:min(400px, calc(100% - 20px)); }
+  #menu.grande .msec { font-size:18px; padding:14px 18px 6px; }
+  #menu.grande .mnota { font-size:17px; line-height:1.45; color:#333; padding:0 18px 10px; }
+  #menu.grande button { font-size:18px; padding:14px 18px; color:#222; }
+  #menu.grande .mpie button { font-size:18px; padding:12px 18px; }
   main > .hoja:first-child { margin-top:-14px; }
 </style>
 </head>
@@ -593,7 +599,7 @@ function toast(m, ms) { var t = $('toast'); t.textContent = m; t.style.display =
 var EN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
 var API = '', CODIGO = '';
 var ENLACE_P = '', TICKET = '', ACCESO_ENC = '';   // enlace directo ?p=CODIGO&t=TICKET (encuestas CAWI)
-var VERSION_WEB = '0.9.19 · 20/12/2026';
+var VERSION_WEB = '0.9.20 · 20/12/2026';
 // Estados como en SurveyToGo. La app pone: Requiere Aprobación (terminada), Incompleta, Incidencias / Sin Entrevista
 // y No válida (TIPOREG 3, 4, 5 o 6). En la oficina se cambian en la hoja a Aprobada, Inicialmente Aprobada o Cancelada.
 var ESTADO_REQUIERE = 'Requiere Aprobación', ESTADO_INCOMPLETA = 'Incompleta', ESTADO_NO_VALIDA = 'No válida';
@@ -1858,7 +1864,7 @@ function menuLista() {
   $('menu').innerHTML = '<button id="lsEnc">Sincronización de encuestas</button>' +
     '<button id="lsRes">Sincronización de resultados</button>' + botonesSoporte() +
     (ses ? '<div class="msec">Sesión</div><button id="lsSalir" class="peligro">Cerrar sesión</button>' : '');
-  $('menu').classList.remove('dlg');
+  $('menu').classList.remove('dlg', 'grande');
   $('menu').classList.remove('oculto'); $('menuFondo').classList.remove('oculto');
   $('lsEnc').onclick = function () { cerrarMenu(); sincronizarEncuestas(); };
   $('lsRes').onclick = function () { cerrarMenu(); sincronizarResultados(); };
@@ -2269,7 +2275,7 @@ function consultarServidor(subidasTelefono) {
 }
 
 /* ======================= Menú ☰ (pantalla de inicio) ======================= */
-function cerrarMenu() { $('menu').classList.add('oculto'); $('menu').classList.remove('dlg'); $('menuFondo').classList.add('oculto'); }
+function cerrarMenu() { $('menu').classList.add('oculto'); $('menu').classList.remove('dlg', 'grande'); $('menuFondo').classList.add('oculto'); }
 function abrirMenu() {
   var h = '';
   if (!EN_APPS_SCRIPT) {
@@ -2287,7 +2293,7 @@ function abrirMenu() {
   h += botonesSoporte();
   if (REQ_LOGIN) h += '<div class="msec">Sesión' + (SESION && SESION.nombre ? ': ' + esc(SESION.nombre) : '') + '</div>' +
                       '<button id="mSalir" class="peligro">Cerrar sesión</button>';
-  $('menu').innerHTML = h; $('menu').classList.remove('dlg');
+  $('menu').innerHTML = h; $('menu').classList.remove('dlg', 'grande');
   $('menu').classList.remove('oculto'); $('menuFondo').classList.remove('oculto');
   copiasEncuesta().then(function (l) {
     if (!$('mNCopias')) return;
@@ -3366,7 +3372,7 @@ function yaAlDia(tipo, texto) {
       (u.nombre ? ', ' + u.nombre : '') + '), así que no se creó otro archivo.')) + '</div>' +
     '<div class="mpie"><button id="yaListo">Listo</button></div>' +
     '<div class="mnota" style="margin-top:10px">Solo si borró ese archivo:</div><button id="yaIgual">Descargar de todos modos</button>';
-  $('menu').classList.add('dlg');
+  $('menu').classList.add('dlg', 'grande');
   $('menu').classList.remove('oculto'); $('menuFondo').classList.remove('oculto');
   $('yaListo').onclick = cerrarMenu;
   $('yaIgual').onclick = function () { cerrarMenu(); if (tipo === 'audios') descargarRespaldoAudios(true); else descargarRespaldo(true); };
@@ -3389,7 +3395,7 @@ function respaldoListo(blob, nombre, que) {
     '<div class="mnota">Solo necesita el respaldo más reciente: los anteriores los puede borrar desde Archivos › Descargas.</div>' +
     '<div class="mnota" id="rDrive">☁ Subiendo una copia a Drive…</div>' +
     '<div class="mpie"><button id="rCerrar">Listo</button></div>';
-  $('menu').classList.add('dlg');
+  $('menu').classList.add('dlg', 'grande');
   $('menu').classList.remove('oculto'); $('menuFondo').classList.remove('oculto');
   $('rCerrar').onclick = cerrarMenu;
   subirRespaldoDrive(blob, nombre, que);
