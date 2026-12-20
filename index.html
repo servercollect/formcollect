@@ -593,7 +593,7 @@ function toast(m, ms) { var t = $('toast'); t.textContent = m; t.style.display =
 var EN_APPS_SCRIPT = typeof google !== 'undefined' && google.script && google.script.run;
 var API = '', CODIGO = '';
 var ENLACE_P = '', TICKET = '', ACCESO_ENC = '';   // enlace directo ?p=CODIGO&t=TICKET (encuestas CAWI)
-var VERSION_WEB = '0.9.13 · 19/12/2026';
+var VERSION_WEB = '0.9.19 · 20/12/2026';
 // Estados como en SurveyToGo. La app pone: Requiere Aprobación (terminada), Incompleta, Incidencias / Sin Entrevista
 // y No válida (TIPOREG 3, 4, 5 o 6). En la oficina se cambian en la hoja a Aprobada, Inicialmente Aprobada o Cancelada.
 var ESTADO_REQUIERE = 'Requiere Aprobación', ESTADO_INCOMPLETA = 'Incompleta', ESTADO_NO_VALIDA = 'No válida';
@@ -2281,7 +2281,9 @@ function abrirMenu() {
   if (EN_APPS_SCRIPT) h += '<button id="mMis">Mis entrevistas</button><button id="mOtra">Cambiar de encuesta</button>';
   h += '<div class="msec">Respaldo</div><div class="mnota" id="mNCopias">…</div>' +
        '<button id="mReenv" disabled>Reenviar entrevistas ya enviadas</button>' +
-       '<button id="mDesc" disabled>Descargar respaldo (archivo)</button>';
+       '<button id="mDesc" disabled>Descargar respaldo de entrevistas</button>' +
+       '<button id="mDescAud" disabled>Descargar respaldo de audios</button>' +
+       '<button id="mRest">Restaurar respaldo</button>';
   h += botonesSoporte();
   if (REQ_LOGIN) h += '<div class="msec">Sesión' + (SESION && SESION.nombre ? ': ' + esc(SESION.nombre) : '') + '</div>' +
                       '<button id="mSalir" class="peligro">Cerrar sesión</button>';
@@ -2294,13 +2296,18 @@ function abrirMenu() {
       ' días (audios: ' + DIAS_AUDIOS + ' días). Reenviar no duplica nada.' : 'Todavía no hay entrevistas enviadas desde este teléfono.') +
       (np ? ' ' + np + ' por subir.' : '');
     $('mReenv').disabled = !l.length;
-    $('mDesc').disabled = !l.length && !np;     // el respaldo lleva las enviadas y las pendientes: sin ninguna, no hay nada que descargar
+    var npau = Object.keys(enPausa()).length;
+    $('mDesc').disabled = !l.length && !np && !npau;   // enviadas, pendientes y en pausa: sin ninguna, no hay nada que descargar
+    $('mDescAud').disabled = !AUD_TOTAL_LOCAL;
   });
+  audiosLocales().then(function (l) { AUD_TOTAL_LOCAL = l.length; if ($('mDescAud')) $('mDescAud').disabled = !l.length; });
   $('mReenv').onclick = function () {
     cerrarMenu();
     if (confirm('¿Volver a enviar al servidor las entrevistas guardadas en este teléfono? Las que ya llegaron no se duplican.')) reenviarCopias();
   };
   $('mDesc').onclick = function () { cerrarMenu(); descargarRespaldo(); };
+  $('mDescAud').onclick = function () { cerrarMenu(); descargarRespaldoAudios(); };
+  $('mRest').onclick = function () { cerrarMenu(); elegirRespaldo(); };
   conectarSoporte();
   if ($('mServ')) $('mServ').onclick = function () { cerrarMenu(); arrancar(true); };
   if ($('mMis')) $('mMis').onclick = function () { cerrarMenu(); pantallaMisEntrevistas(); };
@@ -3280,19 +3287,299 @@ function reenviarCopias() {
 }
 
 /** Descarga un archivo con todas las encuestas guardadas (enviadas y pendientes). */
-function descargarRespaldo() {
+/** Respaldo de entrevistas (.json): enviadas (copias de 30 días), pendientes de subir y EN PAUSA (en "pausa", aparte:
+ *  Form Operaciones no las importa, porque no están terminadas). Sin audios: esos van en el respaldo de audios. */
+function descargarRespaldo(forzar) {
   copiasEncuesta().then(function (l) {
-    var datos = { app: 'Form Collect', encuesta: CODIGO, generado: fechaHora(new Date()),
-                  usuario: SESION ? SESION.usuario : '',
-                  enviadas: l.map(function (x) { var r = Object.assign({}, x.rec); delete r.token; return r; }),
-                  pendientes: pendientes().map(function (r) { r = Object.assign({}, r); delete r.token; return r; }) };
-    var blob = new Blob([JSON.stringify(datos, null, 1)], { type: 'application/json' });
-    var a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'respaldo_' + CODIGO + '_' + (SESION && SESION.usuario ? SESION.usuario + '_' : '') +
-                 fechaHora(new Date()).replace(/[: ]/g, '-').slice(0, 16) + '.json';
-    document.body.appendChild(a); a.click();
-    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    var sinToken = function (r) { r = Object.assign({}, r); delete r.token; return r; };
+    var pausa = enPausa();
+    // Lo que está en riesgo: pendientes de subir y en pausa. Si no cambió desde el último respaldo, no se crea otro archivo.
+    var riesgo = pendientes().map(function (r) { return [r.uuid, r.fin, r.estado]; })
+      .concat(Object.keys(pausa).sort().map(function (u) { return [u, pausa[u].pagina, JSON.stringify(pausa[u].valores || {})]; }));
+    if (!forzar && !riesgo.length) {
+      return yaAlDia('entrevistas', 'No hay entrevistas pendientes de subir ni en pausa: todo está en el servidor, no hace falta respaldo.');
+    }
+    var firma = huella(JSON.stringify(riesgo));
+    if (!forzar && ultimoRespaldo('ent').firma === firma) return yaAlDia('entrevistas');
+    var datos = { app: 'Form Collect', tipo: 'entrevistas', encuesta: CODIGO, generado: fechaHora(new Date()),
+                  usuario: SESION ? SESION.usuario : '', dispositivo: codigoDispositivo(),
+                  enviadas: l.map(function (x) { return sinToken(x.rec); }),
+                  pendientes: pendientes().map(sinToken),
+                  pausa: Object.keys(pausa).map(function (u) { return sinToken(pausa[u]); }) };
+    var nomE = nombreRespaldo('respaldo_entrevistas', 'json');
+    respaldoListo(new Blob([JSON.stringify(datos, null, 1)], { type: 'application/json' }), nomE,
+      datos.pendientes.length + ' pendiente(s), ' + datos.pausa.length + ' en pausa y ' + datos.enviadas.length + ' copia(s) de enviadas');
+    anotarRespaldo('ent', firma, nomE);
+    reg('RESPALDO', 'Respaldo de entrevistas: ' + datos.enviadas.length + ' enviadas, ' + datos.pendientes.length +
+        ' pendientes, ' + datos.pausa.length + ' en pausa');
+  });
+}
+/** Respaldo de audios (.zip): los audios de esta encuesta que siguen en el teléfono sin subir (también los de
+ *  entrevistas en pausa), en su formato original, más "indice.json" con a qué entrevista y pregunta es cada uno. */
+var AUD_TOTAL_LOCAL = 0;
+function audiosLocales() {
+  return IDB.todos().catch(function () { return []; }).then(function (l) {
+    return (l || []).filter(function (a) { return a.form === CODIGO && a.blob; })
+      .concat(AUDIO_DIRECTO.filter(function (a) { return a.blob; }));
+  });
+}
+function descargarRespaldoAudios(forzar) {
+  var pausa = enPausa();
+  audiosLocales().then(function (l) {
+    if (!l.length) { toast('No hay audios sin subir en este teléfono.', 3000); return; }
+    var firma = huella(l.map(function (a) { return a.uuid + '_' + a.pregunta + '_' + (a.parte || 1) + ':' + a.blob.size; }).sort().join('|'));
+    if (!forzar && ultimoRespaldo('aud').firma === firma) return yaAlDia('audios');
+    toast('Preparando el respaldo de ' + l.length + ' audio(s)…', 2500);
+    var ext = function (m) { m = String(m || ''); return /mp4|m4a|aac/.test(m) ? 'm4a' : /ogg/.test(m) ? 'ogg' : /wav/.test(m) ? 'wav' : 'webm'; };
+    var indice = [], archivos = [];
+    l.forEach(function (a) {
+      var nom = 'audios/' + String(a.uuid).slice(0, 8) + '_' + a.pregunta + '_' + (a.parte || 1) + '.' + ext(a.mime);
+      indice.push({ archivo: nom, uuid: a.uuid, pregunta: a.pregunta, parte: a.parte || 1, mime: a.mime || '',
+                    bytes: a.blob.size, en_pausa: !!pausa[a.uuid] });
+      archivos.push({ nombre: nom, blob: a.blob });
+    });
+    var info = { app: 'Form Collect', tipo: 'audios', encuesta: CODIGO, generado: fechaHora(new Date()),
+                 usuario: SESION ? SESION.usuario : '', dispositivo: codigoDispositivo(), audios: indice };
+    archivos.unshift({ nombre: 'indice.json', blob: new Blob([JSON.stringify(info, null, 1)], { type: 'application/json' }) });
+    return armarZip(archivos).then(function (zip) {
+      var nomA = nombreRespaldo('respaldo_audios', 'zip');
+      respaldoListo(zip, nomA, l.length + ' audio(s)');
+      anotarRespaldo('aud', firma, nomA);
+      reg('RESPALDO', 'Respaldo de audios: ' + l.length + ' audio(s), ' + Math.round(zip.size / 1024) + ' KB');
+    });
+  }).catch(function (e) { toast('No se pudo armar el respaldo de audios: ' + (e && e.message || e), 6000); reg('RESPALDO', 'Error en respaldo de audios: ' + (e && e.message || e), 'E'); });
+}
+/* Último respaldo de cada tipo (por encuesta y usuario): para no crear archivos repetidos en Descargas */
+function kResp() { return 'fc_resp_' + CODIGO + '_' + (SESION ? SESION.usuario : ''); }
+function ultimoRespaldo(t) { return (LS.get(kResp(), {}) || {})[t] || {}; }
+function anotarRespaldo(t, firma, nombre) { var m = LS.get(kResp(), {}) || {}; m[t] = { firma: firma, ms: Date.now(), nombre: nombre }; LS.set(kResp(), m); }
+function huella(txt) {                       // FNV-1a de 32 bits: basta para saber si algo cambió
+  var h = 0x811c9dc5;
+  for (var i = 0; i < txt.length; i++) { h ^= txt.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(36) + '_' + txt.length;
+}
+/** No hay nada nuevo que respaldar: se avisa, con la opción de descargarlo igual (por si borró el archivo). */
+function yaAlDia(tipo, texto) {
+  var u = ultimoRespaldo(tipo === 'audios' ? 'aud' : 'ent');
+  $('menu').innerHTML = '<div class="msec">✔ Su respaldo de ' + tipo + ' ya está al día</div>' +
+    '<div class="mnota">' + esc(texto || ('No hubo cambios desde el último respaldo (' + fechaHora(new Date(u.ms)).slice(0, 16) +
+      (u.nombre ? ', ' + u.nombre : '') + '), así que no se creó otro archivo.')) + '</div>' +
+    '<div class="mpie"><button id="yaListo">Listo</button></div>' +
+    '<div class="mnota" style="margin-top:10px">Solo si borró ese archivo:</div><button id="yaIgual">Descargar de todos modos</button>';
+  $('menu').classList.add('dlg');
+  $('menu').classList.remove('oculto'); $('menuFondo').classList.remove('oculto');
+  $('yaListo').onclick = cerrarMenu;
+  $('yaIgual').onclick = function () { cerrarMenu(); if (tipo === 'audios') descargarRespaldoAudios(true); else descargarRespaldo(true); };
+}
+function nombreRespaldo(base, ext) {
+  return base + '_' + CODIGO + '_' + (SESION && SESION.usuario ? SESION.usuario + '_' : '') +
+         fechaHora(new Date()).replace(/[: ]/g, '-').slice(0, 16) + '.' + ext;
+}
+/** El respaldo es, ante todo, una copia en el TELÉFONO (carpeta Descargas), fuera del navegador: si se borran los
+ *  datos de la app, el archivo sigue ahí y se recupera con «Restaurar respaldo». Además, si hay señal, se sube solo
+ *  una copia a Drive (subcarpeta "Respaldos" de la carpeta de audios de la encuesta), para que la oficina la tenga. */
+function respaldoListo(blob, nombre, que) {
+  bajarArchivo(blob, nombre);
+  var mb = blob.size / 1048576;
+  $('menu').innerHTML =
+    '<div class="msec">✔ Respaldo guardado en el teléfono</div>' +
+    '<div class="mnota">' + esc(que) + ' · ' + (mb < 1 ? Math.max(1, Math.round(blob.size / 1024)) + ' KB' : mb.toFixed(1) + ' MB') +
+      '. Quedó en la carpeta <b>Descargas</b> como ' + esc(nombre) + '. No hace falta abrirlo: si se borran los datos ' +
+      'de la app, ese archivo sigue en el teléfono y se recupera con ⋮ › <b>Restaurar respaldo</b>.</div>' +
+    '<div class="mnota">Solo necesita el respaldo más reciente: los anteriores los puede borrar desde Archivos › Descargas.</div>' +
+    '<div class="mnota" id="rDrive">☁ Subiendo una copia a Drive…</div>' +
+    '<div class="mpie"><button id="rCerrar">Listo</button></div>';
+  $('menu').classList.add('dlg');
+  $('menu').classList.remove('oculto'); $('menuFondo').classList.remove('oculto');
+  $('rCerrar').onclick = cerrarMenu;
+  subirRespaldoDrive(blob, nombre, que);
+}
+function subirRespaldoDrive(blob, nombre, que) {
+  var pon = function (t) { if ($('rDrive')) $('rDrive').innerHTML = t; };
+  if (blob.size > 30 * 1048576) { pon('☁ Muy grande para subirlo a Drive (más de 30 MB): queda solo en el teléfono.'); return; }
+  if (navigator.onLine === false) { pon('☁ Sin señal: la copia queda solo en el teléfono. Vuelva a descargar el respaldo cuando tenga señal para subirlo a Drive.'); return; }
+  blobB64(blob).then(function (b64) {
+    return llamar('subirRespaldo', { usuario: SESION ? SESION.usuario : '', token: SESION ? SESION.token : '', nombre: nombre,
+                                     mime: blob.type || 'application/octet-stream', b64: b64, dispositivo: codigoDispositivo(), detalle: que });
+  }).then(function () {
+    pon('☁ ✔ También se subió una copia a Drive (carpeta Respaldos de la encuesta).');
+    reg('RESPALDO', 'Copia en Drive: ' + nombre);
+  }).catch(function (e) {
+    pon('☁ No se pudo subir a Drive (' + esc(e && e.message || e) + '): queda solo en el teléfono. ' +
+        '<button id="rReint" style="margin-top:6px">Reintentar</button>');
+    if ($('rReint')) $('rReint').onclick = function () { pon('☁ Subiendo una copia a Drive…'); subirRespaldoDrive(blob, nombre, que); };
+    reg('RESPALDO', 'No se pudo subir a Drive ' + nombre + ': ' + (e && e.message || e), 'W');
+  });
+}
+function bajarArchivo(blob, nombre) {
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = nombre;
+  document.body.appendChild(a); a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+}
+/* ======================= Restaurar respaldo en el mismo teléfono =======================
+   Si se borraron los datos de la app (datos de Chrome, desinstalación…), el encuestador elige en Descargas:
+   - respaldo de entrevistas (.json): vuelven las pendientes (se suben solas), las EN PAUSA (para continuarlas)
+     y las copias de las enviadas (para «Reenviar»). Lo que ya está en el teléfono no se duplica.
+   - respaldo de audios (.zip): vuelven los audios sin subir; se suben solos cuando su entrevista ya está enviada. */
+function elegirRespaldo() {
+  var inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = '.json,.zip,application/json,application/zip'; inp.style.display = 'none';
+  inp.onchange = function () {
+    var f = inp.files && inp.files[0]; inp.remove();
+    if (!f) return;
+    (/\.zip$/i.test(f.name) || /zip/.test(f.type) ? restaurarAudios(f) : restaurarEntrevistas(f))
+      .catch(function (e) { alert('No se pudo restaurar: ' + (e && e.message || e)); reg('RESPALDO', 'Error al restaurar: ' + (e && e.message || e), 'E'); });
+  };
+  document.body.appendChild(inp); inp.click();
+}
+function revisarDueno(j) {
+  if (!j || j.app !== 'Form Collect') throw new Error('el archivo no es un respaldo de Form Collect.');
+  if (j.encuesta && String(j.encuesta).toUpperCase() !== String(CODIGO).toUpperCase())
+    throw new Error('ese respaldo es de la encuesta ' + j.encuesta + '. Abra esa encuesta y restaure ahí.');
+  if (j.usuario && SESION && SESION.usuario && j.usuario !== SESION.usuario)
+    throw new Error('ese respaldo es del usuario ' + j.usuario + ' y la sesión abierta es de ' + SESION.usuario + '.');
+}
+function restaurarEntrevistas(f) {
+  return f.text().then(function (t) {
+    var j; try { j = JSON.parse(t); } catch (e) { throw new Error('el archivo no se pudo leer.'); }
+    if (j.tipo === 'audios') throw new Error('ese es el respaldo de audios: elija el .zip.');
+    revisarDueno(j);
+    return copiasEncuesta().then(function (copias) {
+      var tengo = {};
+      pendientes().forEach(function (r) { tengo[r.uuid] = 1; });
+      copias.forEach(function (x) { tengo[x.uuid || (x.rec && x.rec.uuid)] = 1; });
+      var log = LS.get(kLog(), {}), pausa = enPausa();
+      var nPend = 0, nPausa = 0, nEnv = 0, yaEstaban = 0, pend = pendientes(), tareas = [];
+      (j.pendientes || []).forEach(function (r) {
+        if (!r || !r.uuid) return;
+        if (tengo[r.uuid] || (log[r.uuid] && log[r.uuid].subida)) { yaEstaban++; return; }
+        pend.push(r); tengo[r.uuid] = 1; nPend++;
+        anotarEntrevista(r.uuid, { dia: String(r.fin || '').slice(0, 10), estado: r.estado || 'completa', subida: false, version: r.version || '' }, r.usuario);
+      });
+      (j.pausa || []).forEach(function (b) {
+        if (!b || !b.uuid) return;
+        if (pausa[b.uuid] || tengo[b.uuid] || (log[b.uuid] && log[b.uuid].estado)) { yaEstaban++; return; }
+        pausa[b.uuid] = b; nPausa++;
+      });
+      (j.enviadas || []).forEach(function (r) {
+        if (!r || !r.uuid || tengo[r.uuid]) { if (r && r.uuid) yaEstaban++; return; }
+        tengo[r.uuid] = 1; nEnv++;
+        tareas.push(guardarCopiaEnviada(r));
+        if (!log[r.uuid]) anotarEntrevista(r.uuid, { dia: String(r.fin || '').slice(0, 10), estado: r.estado || 'completa', subida: true, version: r.version || '' }, r.usuario);
+      });
+      if (!nPend && !nPausa && !nEnv) { alert('Nada que restaurar: todo lo del respaldo ya está en este teléfono' + (yaEstaban ? ' (' + yaEstaban + ').' : '.')); return; }
+      if (!confirm('Restaurar en este teléfono:\n• ' + nPend + ' pendiente(s) de subir\n• ' + nPausa + ' en pausa\n• ' + nEnv +
+                   ' copia(s) de enviadas' + (yaEstaban ? '\n(' + yaEstaban + ' ya estaban y no se tocan)' : '') + '\n\n¿Continuar?')) return;
+      if (!LS.set(kPend(), pend)) throw new Error('no hay espacio en el teléfono para guardar las entrevistas.');
+      LS.set(kPausa(), pausa);
+      return Promise.all(tareas).then(function () {
+        reg('RESPALDO', 'Restaurado ' + f.name + ': ' + nPend + ' pendientes, ' + nPausa + ' en pausa, ' + nEnv + ' copias');
+        toast('✔ Restaurado: ' + nPend + ' pendiente(s), ' + nPausa + ' en pausa. Enviando…', 4000);
+        refrescarInicio();
+        return enviarPendientes(true).then(function () { refrescarInicio(); });
+      });
+    });
+  });
+}
+function restaurarAudios(f) {
+  return leerZip(f).then(function (arch) {
+    var idx = arch.filter(function (a) { return a.nombre === 'indice.json'; })[0];
+    if (!idx) throw new Error('ese .zip no es un respaldo de audios de Form Collect (falta indice.json).');
+    return idx.blob.text().then(function (t) {
+      var j = JSON.parse(t); revisarDueno(j);
+      var porNombre = {}; arch.forEach(function (a) { porNombre[a.nombre] = a.blob; });
+      return IDB.todos().catch(function () { return []; }).then(function (l) {
+        var tengo = {}; (l || []).forEach(function (a) { tengo[a.clave] = 1; });
+        var nuevos = (j.audios || []).filter(function (x) {
+          return porNombre[x.archivo] && !tengo[CODIGO + '_' + x.uuid + '_' + x.pregunta + '_' + x.parte];
+        });
+        if (!nuevos.length) { alert('Nada que restaurar: esos audios ya están en este teléfono.'); return; }
+        if (!confirm('¿Restaurar ' + nuevos.length + ' audio(s) en este teléfono? Se subirán solos cuando su entrevista ya esté enviada.')) return;
+        return nuevos.reduce(function (pr, x) {
+          return pr.then(function () {
+            var b = porNombre[x.archivo], mime = x.mime || b.type || 'audio/webm';
+            return IDB.guardar({ clave: CODIGO + '_' + x.uuid + '_' + x.pregunta + '_' + x.parte, form: CODIGO, uuid: x.uuid,
+                                 pregunta: x.pregunta, parte: x.parte, mime: mime, blob: new Blob([b], { type: mime }) });
+          });
+        }, Promise.resolve()).then(function () {
+          reg('RESPALDO', 'Restaurados ' + nuevos.length + ' audio(s) de ' + f.name);
+          toast('✔ ' + nuevos.length + ' audio(s) restaurado(s). Subiendo…', 4000);
+          return contarAudios().then(function () { cabecera(0); return enviarPendientes(true); }).then(function () { refrescarInicio(); });
+        });
+      });
+    });
+  });
+}
+/** Lee un .zip (el del respaldo de audios: sin compresión; si viene comprimido, se descomprime si el navegador puede). */
+function leerZip(blob) {
+  return leerBytes(blob).then(function (u8) {
+    var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), fin = -1;
+    for (var i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { fin = i; break; }
+    if (fin < 0) throw new Error('el archivo .zip está dañado o incompleto.');
+    var n = dv.getUint16(fin + 10, true), p = dv.getUint32(fin + 16, true), dec = new TextDecoder(), lista = [];
+    for (var k = 0; k < n; k++) {
+      if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('el archivo .zip está dañado.');
+      var metodo = dv.getUint16(p + 10, true), tamC = dv.getUint32(p + 20, true), lnom = dv.getUint16(p + 28, true),
+          lext = dv.getUint16(p + 30, true), lcom = dv.getUint16(p + 32, true), loc = dv.getUint32(p + 42, true);
+      var nombre = dec.decode(u8.subarray(p + 46, p + 46 + lnom));
+      var ini = loc + 30 + dv.getUint16(loc + 26, true) + dv.getUint16(loc + 28, true);
+      lista.push({ nombre: nombre, metodo: metodo, datos: u8.subarray(ini, ini + tamC) });
+      p += 46 + lnom + lext + lcom;
+    }
+    return Promise.all(lista.filter(function (x) { return !/\/$/.test(x.nombre); }).map(function (x) {
+      if (x.metodo === 0) return { nombre: x.nombre, blob: new Blob([x.datos]) };
+      if (x.metodo === 8 && typeof DecompressionStream === 'function') {
+        return new Response(new Blob([x.datos]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob()
+          .then(function (b) { return { nombre: x.nombre, blob: b }; });
+      }
+      throw new Error('el .zip viene comprimido de una forma que este teléfono no puede abrir. Use el archivo original.');
+    }));
+  });
+}
+
+/* ZIP sin compresión (los audios ya vienen comprimidos): cabecera local + datos de cada archivo, directorio central y
+   fin. Se arma con partes de Blob, sin copiar los audios en memoria más de una vez. */
+var CRC_T = null;
+function crc32(u8) {
+  if (!CRC_T) { CRC_T = new Uint32Array(256); for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; CRC_T[n] = c >>> 0; } }
+  var crc = 0xFFFFFFFF;
+  for (var i = 0; i < u8.length; i++) crc = CRC_T[(crc ^ u8[i]) & 0xFF] ^ (crc >>> 8);
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+function leerBytes(blob) {
+  if (blob.arrayBuffer) return blob.arrayBuffer().then(function (b) { return new Uint8Array(b); });
+  return new Promise(function (ok, mal) { var r = new FileReader(); r.onload = function () { ok(new Uint8Array(r.result)); }; r.onerror = function () { mal(r.error); }; r.readAsArrayBuffer(blob); });
+}
+function armarZip(archivos) {
+  var d = new Date(), hora = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1),
+      fecha = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  var partes = [], central = [], pos = 0;
+  var enc = new TextEncoder();
+  return archivos.reduce(function (pr, f) {
+    return pr.then(function () {
+      return leerBytes(f.blob).then(function (u8) {
+        var nom = enc.encode(f.nombre), crc = crc32(u8), tam = u8.length;
+        var lh = new DataView(new ArrayBuffer(30));
+        lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
+        lh.setUint16(10, hora, true); lh.setUint16(12, fecha, true); lh.setUint32(14, crc, true);
+        lh.setUint32(18, tam, true); lh.setUint32(22, tam, true); lh.setUint16(26, nom.length, true); lh.setUint16(28, 0, true);
+        partes.push(lh.buffer, nom, f.blob);
+        var ch = new DataView(new ArrayBuffer(46));
+        ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true);
+        ch.setUint16(10, 0, true); ch.setUint16(12, hora, true); ch.setUint16(14, fecha, true); ch.setUint32(16, crc, true);
+        ch.setUint32(20, tam, true); ch.setUint32(24, tam, true); ch.setUint16(28, nom.length, true);
+        ch.setUint32(42, pos, true);
+        central.push(ch.buffer, nom);
+        pos += 30 + nom.length + tam;
+      });
+    });
+  }, Promise.resolve()).then(function () {
+    var tamC = central.reduce(function (t, x) { return t + x.byteLength; }, 0);
+    var fin = new DataView(new ArrayBuffer(22));
+    fin.setUint32(0, 0x06054b50, true); fin.setUint16(8, archivos.length, true); fin.setUint16(10, archivos.length, true);
+    fin.setUint32(12, tamC, true); fin.setUint32(16, pos, true);
+    return new Blob(partes.concat(central, [fin.buffer]), { type: 'application/zip' });
   });
 }
 
